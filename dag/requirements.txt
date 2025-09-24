@@ -1,0 +1,7 @@
+pandas
+requests
+python-dotenv
+pg8000
+apache-airflow-providers-postgres
+apache-airflow-providers-google
+SQLAlchemy>=2.0
