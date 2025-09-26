@@ -1,6 +1,7 @@
 # dags/order_sales_dag.py
 from datetime import datetime, timedelta
 from airflow.decorators import dag, task
+from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 from livgolf.fever_client import FeverClient
 from livgolf.preprocess import flatten_records
 from livgolf.db_utils import get_last_run, upsert_last_run, bulk_insert_df
@@ -34,7 +35,8 @@ def order_sales_pipeline():
 
     @task(execution_timeout=timedelta(minutes=30))
     def fetch_from_api(last_timestamp: str):
-        import tempfile, json, os
+        import json
+
         # fetch up to 60 mins ago to avoid partial last-minute data
         end_date_dt = datetime.now(pytz.UTC)
         end_date = end_date_dt.strftime("%Y-%m-%d %H:%M")
@@ -53,7 +55,7 @@ def order_sales_pipeline():
         if err_created or err_updated:
             raise Exception(f"API fetch error: created={err_created}, updated={err_updated}")
 
-        # # merge both lists
+        # merge both lists
         records = records_created + records_updated
         print(f"Number of records fetched: {len(records)}")
         
@@ -68,7 +70,7 @@ def order_sales_pipeline():
 
     @task(execution_timeout=timedelta(minutes=30))
     def preprocess_and_load(api_payload: dict):
-        import json, os
+        import json
 
         file_path = api_payload.get("file_path")
         end_date = api_payload.get("end_date")
@@ -85,6 +87,7 @@ def order_sales_pipeline():
         print(f"Partners:  {len(partners_df)}")
         print(f"Plans:     {len(plans_df)}")
         print(f"Tickets:   {len(tickets_df)}")
+
         inserted_total = 0
         if not purchases_df.empty:
             inserted_total += bulk_insert_df(purchases_df, "fever_purchases_history")
@@ -107,8 +110,20 @@ def order_sales_pipeline():
         return {"inserted": inserted_total, "end_date": end_date}
 
 
+    # ---- DAG Flow ----
     last = read_watermark()
     payload = fetch_from_api(last)
     result = preprocess_and_load(payload)
+
+    # Trigger Upsert DAG after pipeline finishes
+    trigger_upsert = TriggerDagRunOperator(
+        task_id="trigger_upsert_dag",
+        trigger_dag_id="upsert_from_views_with_db_utils",  # must match your upsert DAG id
+        wait_for_completion=False,  # set True if you want to block until upsert finishes
+        reset_dag_run=True
+    )
+
+    result >> trigger_upsert
+
 
 order_sales_dag = order_sales_pipeline()
