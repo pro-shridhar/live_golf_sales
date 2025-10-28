@@ -293,3 +293,61 @@ def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd
     purchases_df["utm_referring_domain"] = purchases_with_all["utm_referring_domain"].astype(str)
 
     return purchases_df, partners_df, plans_df, tickets_df
+
+def flatten_plans(records: list[dict]) -> pd.DataFrame:
+    """
+    Flatten raw 'plans' API data from Fever into a tabular DataFrame.
+    Handles nested lists like 'gallery' and 'taxonomies' properly.
+    """
+
+    if not records:
+        return pd.DataFrame()
+
+    flat_rows = []
+    for rec in records:
+        # Extract top-level fields safely
+        base = {
+            "plan_id": rec.get("id"),
+            "plan_name": rec.get("name"),
+            "partner_id": rec.get("partner_id"),
+            "partner_name": rec.get("partner_name"),
+            "currency": rec.get("currency"),
+            "city": rec.get("city"),
+            "state": rec.get("state"),
+            "venue": rec.get("venue"),
+            "slug": rec.get("slug"),
+            "external_provider": rec.get("external_provider"),
+            "sessions": rec.get("sessions"),
+        }
+
+        # --- Handle gallery ---
+        gallery_urls = []
+        if isinstance(rec.get("gallery"), list):
+            gallery_urls = [g.get("url") for g in rec["gallery"] if g.get("url")]
+
+        base["gallery_urls"] = gallery_urls
+        base["gallery_count"] = len(gallery_urls)
+
+        # --- Handle taxonomies ---
+        taxonomy_names = []
+        taxonomy_ids = []
+        if isinstance(rec.get("taxonomies"), list):
+            taxonomy_names = [t.get("name") for t in rec["taxonomies"] if t.get("name")]
+            taxonomy_ids = [t.get("id") for t in rec["taxonomies"] if t.get("id")]
+
+        base["taxonomy_names"] = taxonomy_names
+        base["taxonomy_ids"] = taxonomy_ids
+        base["taxonomy_count"] = len(taxonomy_names)
+
+        flat_rows.append(base)
+
+    df = pd.DataFrame(flat_rows)
+
+    # Convert lists to stringified JSON for SQL storage
+    for col in ["gallery_urls", "taxonomy_names", "taxonomy_ids"]:
+        df[col] = df[col].apply(lambda x: ",".join(map(str, x)) if isinstance(x, list) else None)
+
+    # Ensure uniqueness
+    df.drop_duplicates(subset=["plan_id"], inplace=True)
+
+    return df

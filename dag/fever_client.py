@@ -89,3 +89,37 @@ class FeverClient:
                 return [], f"API error: {err}"
         except Exception as e:
             return [], str(e)
+        
+        
+    def get_plans(self):
+        """Fetch Plans data from Fever API."""
+        try:
+            token = self._get_token()
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {token}",
+            }
+
+            # Step 1: initiate plan search
+            search_url = f"{self.api_url}/plans/search"
+            r = self.session.post(search_url, json={"plan_ids": []}, headers=headers, timeout=60)
+
+            if r.status_code == 202:
+                search_id = r.json().get("search_id")
+            else:
+                raise ValueError(f"Unexpected response: {r.status_code}, {r.text}")
+
+            # Step 2: poll for completed result using search_id
+            page_url = f"{self.api_url}/plans/search/{search_id}?page=0"
+            while True:
+                rr = self.session.get(page_url, headers=headers, timeout=60)
+                if rr.status_code == 202:
+                    time.sleep(5)
+                    continue
+                rr.raise_for_status()
+                data = rr.json().get("data", [])
+                break
+
+            return data, None
+        except Exception as e:
+            return [], str(e)
