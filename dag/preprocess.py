@@ -293,3 +293,73 @@ def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd
     purchases_df["utm_referring_domain"] = purchases_with_all["utm_referring_domain"].astype(str)
 
     return purchases_df, partners_df, plans_df, tickets_df
+
+def flatten_plans(records: list[dict]) -> pd.DataFrame:
+    """
+    Flatten raw 'plans' API data from Fever into a tabular DataFrame.
+    Handles nested lists like 'gallery' and 'taxonomies' safely.
+    Uses JSON serialization for list fields to avoid CSV issues.
+    """
+
+    if not records:
+        return pd.DataFrame()
+
+    flat_rows = []
+    for rec in records:
+        base = {
+            "plan_id": rec.get("id"),
+            "plan_name": rec.get("name"),
+            "partner_id": rec.get("partner_id"),
+            "partner_name": rec.get("partner_name"),
+            "currency": rec.get("currency"),
+            "city": rec.get("city"),
+            "state": rec.get("state"),
+            "venue": rec.get("venue"),
+            "slug": rec.get("slug"),
+            "external_provider": rec.get("external_provider"),
+            "sessions": rec.get("sessions"),
+        }
+
+        # --- Handle gallery safely ---
+        gallery_urls = []
+        gallery = rec.get("gallery")
+        if isinstance(gallery, list):
+            for g in gallery:
+                if isinstance(g, dict):
+                    url = g.get("url")
+                    if url:
+                        gallery_urls.append(url)
+
+        base["gallery_urls"] = gallery_urls
+        base["gallery_count"] = len(gallery_urls)
+
+        # --- Handle taxonomies safely ---
+        taxonomy_names = []
+        taxonomy_ids = []
+        taxonomies = rec.get("taxonomies")
+        if isinstance(taxonomies, list):
+            for t in taxonomies:
+                if isinstance(t, dict):
+                    if t.get("name"):
+                        taxonomy_names.append(t["name"])
+                    if t.get("id"):
+                        taxonomy_ids.append(t["id"])
+
+        base["taxonomy_names"] = taxonomy_names
+        base["taxonomy_ids"] = taxonomy_ids
+        base["taxonomy_count"] = len(taxonomy_names)
+
+        flat_rows.append(base)
+
+    df = pd.DataFrame(flat_rows)
+
+    # --- Safe JSON serialization for lists ---
+    for col in ["gallery_urls", "taxonomy_names", "taxonomy_ids"]:
+        df[col] = df[col].apply(
+            lambda x: json.dumps(x, ensure_ascii=False) if isinstance(x, list) else None
+        )
+
+    # Ensure uniqueness
+    df.drop_duplicates(subset=["plan_id"], inplace=True)
+
+    return df
