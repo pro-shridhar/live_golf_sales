@@ -297,7 +297,8 @@ def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd
 def flatten_plans(records: list[dict]) -> pd.DataFrame:
     """
     Flatten raw 'plans' API data from Fever into a tabular DataFrame.
-    Handles nested lists like 'gallery' and 'taxonomies' properly.
+    Handles nested lists like 'gallery' and 'taxonomies' safely.
+    Uses JSON serialization for list fields to avoid CSV issues.
     """
 
     if not records:
@@ -305,7 +306,6 @@ def flatten_plans(records: list[dict]) -> pd.DataFrame:
 
     flat_rows = []
     for rec in records:
-        # Extract top-level fields safely
         base = {
             "plan_id": rec.get("id"),
             "plan_name": rec.get("name"),
@@ -320,20 +320,30 @@ def flatten_plans(records: list[dict]) -> pd.DataFrame:
             "sessions": rec.get("sessions"),
         }
 
-        # --- Handle gallery ---
+        # --- Handle gallery safely ---
         gallery_urls = []
-        if isinstance(rec.get("gallery"), list):
-            gallery_urls = [g.get("url") for g in rec["gallery"] if g.get("url")]
+        gallery = rec.get("gallery")
+        if isinstance(gallery, list):
+            for g in gallery:
+                if isinstance(g, dict):
+                    url = g.get("url")
+                    if url:
+                        gallery_urls.append(url)
 
         base["gallery_urls"] = gallery_urls
         base["gallery_count"] = len(gallery_urls)
 
-        # --- Handle taxonomies ---
+        # --- Handle taxonomies safely ---
         taxonomy_names = []
         taxonomy_ids = []
-        if isinstance(rec.get("taxonomies"), list):
-            taxonomy_names = [t.get("name") for t in rec["taxonomies"] if t.get("name")]
-            taxonomy_ids = [t.get("id") for t in rec["taxonomies"] if t.get("id")]
+        taxonomies = rec.get("taxonomies")
+        if isinstance(taxonomies, list):
+            for t in taxonomies:
+                if isinstance(t, dict):
+                    if t.get("name"):
+                        taxonomy_names.append(t["name"])
+                    if t.get("id"):
+                        taxonomy_ids.append(t["id"])
 
         base["taxonomy_names"] = taxonomy_names
         base["taxonomy_ids"] = taxonomy_ids
@@ -343,9 +353,11 @@ def flatten_plans(records: list[dict]) -> pd.DataFrame:
 
     df = pd.DataFrame(flat_rows)
 
-    # Convert lists to stringified JSON for SQL storage
+    # --- Safe JSON serialization for lists ---
     for col in ["gallery_urls", "taxonomy_names", "taxonomy_ids"]:
-        df[col] = df[col].apply(lambda x: ",".join(map(str, x)) if isinstance(x, list) else None)
+        df[col] = df[col].apply(
+            lambda x: json.dumps(x, ensure_ascii=False) if isinstance(x, list) else None
+        )
 
     # Ensure uniqueness
     df.drop_duplicates(subset=["plan_id"], inplace=True)

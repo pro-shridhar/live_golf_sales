@@ -20,8 +20,6 @@ import logging
     },
 )
 def fever_plan_dag():
-    JOB_NAME = "fever_plan_dag"
-
     @task()
     def fetch_plans():
         """Fetch all plans data from Fever API."""
