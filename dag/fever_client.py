@@ -8,8 +8,8 @@ class FeverClient:
     def __init__(self):
         self.auth_url = "https://data-reporting-api.prod.feverup.com/v1/auth/token"
         self.api_url = "https://data-reporting-api.prod.feverup.com/v1"
-        self.username = "yorick.demichelis@livgolf.com"
-        self.password = "Nd5f5rfE0H61ttYm"
+        self.username = "username"
+        self.password = "password"
 
         self.session = requests.Session()
         self.session.headers.update({"Accept": "application/json"})
