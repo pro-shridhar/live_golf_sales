@@ -128,6 +128,9 @@ class FeverClient:
                 )
 
             return data, None
+
+        except Exception as e:
+            return [], str(e)
         
     def get_sessions(self):
         """Fetch all session data from Fever API (with pagination)."""
