@@ -363,3 +363,38 @@ def flatten_plans(records: list[dict]) -> pd.DataFrame:
     df.drop_duplicates(subset=["plan_id"], inplace=True)
 
     return df
+
+def flatten_sessions(records):
+    """
+    Flatten Fever session data.
+    """
+    if not records:
+        return pd.DataFrame()
+
+    session_rows = []
+    for rec in records:
+        session = rec  # in your example, each record *is* a session
+
+        venue = session.get("venue") or {}
+        session_rows.append({
+            "session_id": session.get("id"),
+            "session_name": session.get("name"),
+            "plan_id": session.get("plan_id"),
+            "session_start_date_utc": session.get("start_date_utc"),
+            "session_end_date_utc": session.get("end_date_utc"),
+            "session_available_tickets": session.get("available_tickets"),
+            "session_capacity": session.get("capacity"),
+            "session_first_purchasable_date_utc": session.get("first_purchasable_date_utc"),
+            "session_is_addon": session.get("is_addon"),
+            "session_is_wait_list": session.get("is_wait_list"),
+            "venue_name": venue.get("name"),
+            "venue_city": venue.get("city"),
+            "venue_country": venue.get("country"),
+            "venue_timezone": venue.get("timezone"),
+        })
+
+    df = pd.DataFrame(session_rows)
+    if not df.empty:
+        df.drop_duplicates(subset=["session_id"], inplace=True)
+    return df
+
