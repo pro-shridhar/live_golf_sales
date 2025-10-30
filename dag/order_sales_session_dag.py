@@ -48,8 +48,10 @@ def order_sales_session():
         engine = get_engine()
         with engine.begin() as conn:
             conn.execute("""
-                DROP TABLE IF EXISTS order_sales_session;
-                ALTER TABLE order_sales_session_temp RENAME TO order_sales_session;
+                TRUNCATE TABLE fever_sessions;
+
+                INSERT INTO fever_sessions
+                SELECT * FROM order_sales_session_temp;
             """)
         print(f"Loaded {len(df)} session records (full refresh).")
         return len(df)

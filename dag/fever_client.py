@@ -8,8 +8,8 @@ class FeverClient:
     def __init__(self):
         self.auth_url = "https://data-reporting-api.prod.feverup.com/v1/auth/token"
         self.api_url = "https://data-reporting-api.prod.feverup.com/v1"
-        self.username = "username"
-        self.password = "password"
+        self.username = "yorick.demichelis@livgolf.com"
+        self.password = "Nd5f5rfE0H61ttYm"
 
         self.session = requests.Session()
         self.session.headers.update({"Accept": "application/json"})
@@ -145,31 +145,18 @@ class FeverClient:
             search_url = f"{self.api_url}/sessions/search"
             r = self.session.post(search_url, json={"session_ids": []}, headers=headers, timeout=60)
 
-            if r.status_code == 202:
-                search_id = r.json().get("search_id")
-                if not search_id:
-                    raise ValueError(f"No search_id found in response: {r.text}")
-            else:
+            if r.status_code != 202:
                 raise ValueError(f"Unexpected response: {r.status_code}, {r.text}")
 
-            # Step 2: Poll until data is ready
-            # start = time.time()
-            # while True:
-            #     page_url = f"{self.api_url}/sessions/search/{search_id}?page=0"
-            #     rr = self.session.get(page_url, headers=headers, timeout=60)
+            search_id = r.json().get("search_id")
+            if not search_id:
+                raise ValueError(f"No search_id found in response: {r.text}")
 
-            #     if rr.status_code == 202:
-            #         if time.time() - start > 300:
-            #             raise TimeoutError("Session polling timed out.")
-            #         time.sleep(5)
-            #         continue
-
-            #     rr.raise_for_status()
-            #     response = rr.json()
-            #     break  # data ready
-            max_wait = 300  # 5 minutes
+            # Step 2: Poll until data is ready (bounded by time)
+            max_wait = 300  # seconds
             poll_interval = 5
             start = time.time()
+            response = None
 
             while time.time() - start <= max_wait:
                 page_url = f"{self.api_url}/sessions/search/{search_id}?page=0"
@@ -182,45 +169,25 @@ class FeverClient:
                 rr.raise_for_status()
                 response = rr.json()
                 break
-            else:
+
+            if not response:
                 raise TimeoutError("Session polling timed out.")
 
-
-            # Step 3: Fetch all pages safely
-            # all_data = []
-            # page = 0
-            # while True:
-            #     page_url = f"{self.api_url}/sessions/search/{search_id}?page={page}"
-            #     rr = self.session.get(page_url, headers=headers, timeout=60)
-
-            #     rr.raise_for_status()
-            #     response = rr.json()
-            #     data = response.get("data", [])
-            #     if not data:
-            #         break
-
-            #     all_data.extend(data)
-
-            #     meta = response.get("meta", {})
-            #     current_page = meta.get("current_page", page)
-            #     total_pages = meta.get("total_pages")
-
-            #     # stop if last page reached
-            #     if total_pages is not None and current_page + 1 >= total_pages:
-            #         break
-
-            #     page += 1
-            #     time.sleep(0.5)
-
+            # Step 3: Fetch all pages safely (bounded by max_pages)
             all_data = []
+            max_pages = 500  # safety cap
             page = 0
-            max_pages = 500  # defensive cap
 
             while page < max_pages:
                 page_url = f"{self.api_url}/sessions/search/{search_id}?page={page}"
                 rr = self.session.get(page_url, headers=headers, timeout=60)
-                rr.raise_for_status()
 
+                # Gracefully handle 400 (invalid page)
+                if rr.status_code == 400:
+                    # Stop pagination — no more pages
+                    break
+
+                rr.raise_for_status()
                 response = rr.json()
                 data = response.get("data", [])
                 if not data:
@@ -237,9 +204,9 @@ class FeverClient:
 
                 page += 1
                 time.sleep(0.5)
-            else:
-                raise ValueError(f"Reached max page limit ({max_pages}) — pagination may be broken.")
 
+            if page >= max_pages:
+                raise ValueError(f"Pagination exceeded safe limit ({max_pages}).")
 
             return all_data, None
 
