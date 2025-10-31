@@ -41,17 +41,23 @@ class FeverClient:
             "&included_fields=buyer"
         )
 
-        while True:
+        # Step 1: Poll until data is ready or timeout
+        max_attempts = int(timeout_seconds / poll_interval)
+        response_data = None
+
+        for attempt in range(max_attempts):
             url = f"{self.api_url}/reports/order-sales/search/{search_id}?page=0{included_fields}"
             r = self.session.get(url, headers=headers, timeout=60)
+
             if r.status_code == 202:
-                if time.time() - start > timeout_seconds:
-                    raise TimeoutError("Search polling timed out.")
                 time.sleep(poll_interval)
                 continue
+
             r.raise_for_status()
             response_data = r.json()
             break
+        else:
+            raise TimeoutError("Search polling timed out.")
 
         partition_info = response_data.get("partition_info", [])
         all_records = []
@@ -66,7 +72,7 @@ class FeverClient:
             all_records.extend(rr.json().get("data", []))
 
         return all_records
-
+    
     def get_order_sales(self, date_from: str, date_to: str, date_field: str = "CREATED_DATE_UTC") -> Tuple[List[Dict], str]:
         try:
             token = self._get_token()
