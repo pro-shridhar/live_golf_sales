@@ -79,6 +79,11 @@ CREATE TABLE fever_purchases (
     utm_source                     text,
     utm_term                       text,
     utm_referring_domain           text,
+    pl_city_name                   text,
+    pl_country_code                text,
+    pl_region_code                 text,
+    pl_postal_code                 text,
+    pl_quality                     text;
     CONSTRAINT fever_purchases_pkey PRIMARY KEY (id)
 );
 

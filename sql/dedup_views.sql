@@ -18,16 +18,99 @@ WITH ranked AS ( SELECT t.purchase_id, t.plan_id, t.plan_name, t.launch, t.taxon
 OVER (PARTITION BY t.purchase_id, t.plan_id, t.plan_name) AS rn FROM fever_plans_history t ) SELECT purchase_id, plan_id, plan_name, launch, taxonomies, gallery_urls 
 FROM ranked WHERE (rn = 1);
 
-
 CREATE OR REPLACE VIEW vw_fever_purchases AS
-WITH ranked AS ( SELECT t.id, t.created_date_utc, t.updated_date_utc, t.last_ticket_cancelled_date_utc, t.last_ticket_transferred_date_utc, t.surcharge, 
-t.currency, t.purchase_channel, t.payment_method, t.billing_zip_code, t.purchase_location_sources, t.coupon, t.buyer_id, t.buyer_email, t.buyer_first_name, 
-t.buyer_last_name, t.buyer_date_of_birth, t.buyer_language, t.buyer_marketing_preference, t.utm_campaign, t.utm_content, t.utm_medium, t.utm_source, t.utm_term, 
-t.utm_referring_domain, row_number() OVER (PARTITION BY t.id ORDER BY t.updated_date_utc DESC) AS rn FROM fever_purchases_history t )
-SELECT id, created_date_utc, updated_date_utc, last_ticket_cancelled_date_utc, last_ticket_transferred_date_utc, surcharge, currency, purchase_channel, 
-payment_method, billing_zip_code, purchase_location_sources, coupon, buyer_id, buyer_email, buyer_first_name, buyer_last_name, buyer_date_of_birth, buyer_language,
-buyer_marketing_preference, utm_campaign, utm_content, utm_medium, utm_source, utm_term, utm_referring_domain FROM ranked WHERE (rn = 1);
+WITH ranked AS (
+    SELECT
+        t.id,
+        t.created_date_utc,
+        t.updated_date_utc,
+        t.last_ticket_cancelled_date_utc,
+        t.last_ticket_transferred_date_utc,
+        t.surcharge,
+        t.currency,
+        t.purchase_channel,
+        t.payment_method,
+        t.billing_zip_code,
+        t.purchase_location_sources,
+        t.coupon,
+        t.buyer_id,
+        t.buyer_email,
+        t.buyer_first_name,
+        t.buyer_last_name,
+        t.buyer_date_of_birth,
+        t.buyer_language,
+        t.buyer_marketing_preference,
+        t.utm_campaign,
+        t.utm_content,
+        t.utm_medium,
+        t.utm_source,
+        t.utm_term,
+        t.utm_referring_domain,
+        t.pl_city_name,
+        t.pl_country_code,
+        t.pl_region_code,
+        t.pl_postal_code,
+        t.pl_quality,
+        t.sync_date,
 
+        -- Add quality priority (higher means more important)
+        CASE
+            WHEN t.pl_quality = 'HIGH' THEN 3
+            WHEN t.pl_quality = 'MEDIUM' THEN 2
+            WHEN t.pl_quality = 'LOW' THEN 1
+            ELSE 0   -- covers NULL or unknown values
+        END AS quality_priority,
+
+        ROW_NUMBER() OVER (
+            PARTITION BY t.id
+            ORDER BY
+                -- First priority: quality
+                CASE
+                    WHEN t.pl_quality = 'HIGH' THEN 3
+                    WHEN t.pl_quality = 'MEDIUM' THEN 2
+                    WHEN t.pl_quality = 'LOW' THEN 1
+                    ELSE 0
+                END DESC,
+                -- Second priority: latest updated row among same quality
+                t.updated_date_utc DESC,
+                t.sync_date DESC
+        ) AS rn
+    FROM fever_purchases_history t
+)
+SELECT
+    id,
+    created_date_utc,
+    updated_date_utc,
+    last_ticket_cancelled_date_utc,
+    last_ticket_transferred_date_utc,
+    surcharge,
+    currency,
+    purchase_channel,
+    payment_method,
+    billing_zip_code,
+    purchase_location_sources,
+    coupon,
+    buyer_id,
+    buyer_email,
+    buyer_first_name,
+    buyer_last_name,
+    buyer_date_of_birth,
+    buyer_language,
+    buyer_marketing_preference,
+    utm_campaign,
+    utm_content,
+    utm_medium,
+    utm_source,
+    utm_term,
+    utm_referring_domain,
+    pl_city_name,
+    pl_country_code,
+    pl_region_code,
+    pl_postal_code,
+    pl_quality,
+    sync_date
+FROM ranked
+WHERE rn = 1;
 
 CREATE OR REPLACE VIEW vw_fever_partners AS
 WITH ranked AS ( SELECT t.purchase_id, t.partner_id, t.partner_name, row_number() OVER (PARTITION BY t.purchase_id, t.partner_id, t.partner_name) AS rn 
