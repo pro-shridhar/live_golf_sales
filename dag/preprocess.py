@@ -298,7 +298,7 @@ def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd
     purchases_df["purchase_channel"] = purchases_with_all["purchase_channel"].astype(str)
     purchases_df["payment_method"] = purchases_with_all["payment_method"].astype(str)
     purchases_df["billing_zip_code"] = purchases_with_all["billing_zip_code"].astype(str)
-    purchases_df["purchase_location_sources"] = purchases_with_all["purchase_location_sources"].astype(str)
+    purchases_df["purchase_location_sources"] = purchases_with_all["purchase_location_sources"].apply(lambda x: json.dumps(x))
     purchases_df["coupon"] = purchases_with_all["coupon"].astype(str)
     purchases_df["buyer_id"] = purchases_with_all["buyer_id"].astype("Int64")
     purchases_df["buyer_email"] = purchases_with_all["buyer_email"].astype(str)
