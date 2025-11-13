@@ -21,9 +21,7 @@ SELECT e.event_id,
     WHEN s.is_addon = true THEN 1
     ELSE 0
   END AS is_addon,
-  sum(
-    (s.end_date_utc::date - s.start_date_utc::date) * ft.quantity
-  ) AS tickets_sold,
+  SUM(COALESCE(get_session_days(s.session_name, s.start_date_utc, s.end_date_utc), 1) * ft.quantity) AS tickets_sold,
   CASE
     WHEN ft.is_invite = true THEN 1
     ELSE 0
@@ -43,22 +41,13 @@ FROM fever_sessions s
   LEFT JOIN fever_purchases fp ON ft.purchase_id = fp.id
   LEFT JOIN exchange_rate er ON er.currency::text = fp.currency
 WHERE ft.status <> 'CANCELLED'::text
-  AND s.session_name !~~* '%wait%'::text
+  AND s.is_wait_list = FALSE
   AND ep.ticket_category_id IS NOT NULL
-GROUP BY e.event_id,
+GROUP BY 
+  e.event_id,
   e.event_name,
   s.session_name,
   tc.category_id,
   tc.category,
-  (
-    CASE
-      WHEN s.is_addon = true THEN 1
-      ELSE 0
-    END
-  ),
-  (
-    CASE
-      WHEN ft.is_invite = true THEN 1
-      ELSE 0
-    END
-  );
+  s.is_addon,
+  ft.is_invite;
