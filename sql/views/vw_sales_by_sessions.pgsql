@@ -1,4 +1,4 @@
-create view public.vw_sales_by_sessions (
+create or replace view public.vw_sales_by_sessions (
   event_id,
   event_name,
   category_id,

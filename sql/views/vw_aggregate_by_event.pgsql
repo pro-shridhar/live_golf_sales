@@ -1,4 +1,4 @@
-create view public.vw_event_purchase (
+create or replace view public.vw_event_purchase (
     event_id,
     event_name,
     currency,
