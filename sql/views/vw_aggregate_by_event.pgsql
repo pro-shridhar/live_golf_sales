@@ -1,4 +1,4 @@
-create view public.vw_event_purchase (
+create or replace view public.vw_event_purchase (
     event_id,
     event_name,
     currency,
@@ -51,10 +51,7 @@ SELECT e.event_id,
     t.session_name,
     t.session_end_date_utc,
     t.session_start_date_utc,
-    CASE
-        WHEN t.session_name ~~ '%3-Day%'::text THEN 3
-        ELSE 1
-    END AS session_days
+    COALESCE(get_session_days(t.session_name, t.session_start_date_utc::timestamp, t.session_end_date_utc::timestamp), 1) AS session_days
 FROM fever_tickets t
     JOIN fever_plans p ON t.purchase_id = p.purchase_id
     JOIN event_plans ep ON p.plan_id = ep.plan_id
