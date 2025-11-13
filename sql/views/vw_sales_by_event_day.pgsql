@@ -1,4 +1,4 @@
-create view public.vw_sales_by_event_day (
+CREATE OR REPLACE VIEW public.vw_sales_by_event_day (
   event_id,
   event_name,
   session_id,
@@ -16,7 +16,8 @@ create view public.vw_sales_by_event_day (
   SELECT s_1.session_id,
     generate_series(
       s_1.start_date_utc::date::timestamp without time zone,
-      s_1.end_date_utc::date - '1 day'::interval,
+      (s_1.start_date_utc::date + 
+        (COALESCE(get_session_days(s_1.session_name, s_1.start_date_utc, s_1.end_date_utc), 1) - 1) * INTERVAL '1 day'),
       '1 day'::interval
     )::date AS session_day
   FROM fever_sessions s_1
@@ -52,9 +53,10 @@ FROM fever_tickets ft
   LEFT JOIN fever_purchases fp ON fp.id = ft.purchase_id
   LEFT JOIN exchange_rate er ON er.currency::text = fp.currency
 WHERE ft.status <> 'CANCELLED'::text
-  AND s.session_name !~~* '%wait%'::text
+  AND s.is_wait_list = FALSE
   AND ep.ticket_category_id IS NOT NULL
-GROUP BY e.event_id,
+GROUP BY 
+  e.event_id,
   e.event_name,
   s.session_id,
   s.session_name,
@@ -77,4 +79,4 @@ GROUP BY e.event_id,
 ORDER BY e.event_id,
   s.session_name,
   sd.session_day,
-  ft.purchase_date_utc;
+  ft.purchase_date_utc::date;
