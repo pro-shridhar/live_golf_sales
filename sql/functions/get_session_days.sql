@@ -10,15 +10,15 @@ AS $$
 DECLARE
     day_count INTEGER;
 BEGIN
-    -- Try to match "N-Day" pattern (English)
-    IF session_name ~* '(\d+)-[Dd]ay' THEN
-        day_count := (regexp_match(session_name, '(\d+)-[Dd]ay'))[1]::integer;
+    -- Try to match "N-Day" or "N Day" pattern (English with hyphen or space)
+    IF session_name ~* '(\d+)[-\s]+[Dd]ay' THEN
+        day_count := (regexp_match(session_name, '(\d+)[-\s]+[Dd]ay'))[1]::integer;
         RETURN day_count;
     END IF;
     
-    -- Try to match "N días" pattern (Spanish)
-    IF session_name ~* '(\d+)\s*días' THEN
-        day_count := (regexp_match(session_name, '(\d+)\s*días'))[1]::integer;
+    -- Try to match "N-días" or "N días" pattern (Spanish with hyphen or space)
+    IF session_name ~* '(\d+)[-\s]+días' THEN
+        day_count := (regexp_match(session_name, '(\d+)[-\s]+días'))[1]::integer;
         RETURN day_count;
     END IF;
     
