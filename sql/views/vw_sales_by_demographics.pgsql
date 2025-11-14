@@ -64,7 +64,7 @@ SELECT e.event_id,
        tc.category                                                                       AS category_name,
        fp.payment_method,
        CASE
-           WHEN fp.buyer_date_of_birth IS NOT NULL THEN date_part(' year ',
+           WHEN fp.buyer_date_of_birth IS NOT NULL THEN date_part('year',
                                                                   age(fp.buyer_date_of_birth::timestamp with time zone))
            ELSE NULL::double precision
            END                                                                           AS buyer_age,
@@ -72,9 +72,9 @@ SELECT e.event_id,
        ft.venue_city                                                                     AS purchase_city,
        ft.venue_name                                                                     AS purchase_venue,
        pl.pl_country_code,
-       COALESCE(c.country_name, ' Other '::character varying)                              AS pl_country,
+       COALESCE(c.country_name, 'Other'::character varying)                              AS pl_country,
        pl.pl_region_code,
-       COALESCE(pl.pl_city, ' - ')                                                   AS pl_city,
+       COALESCE(pl.pl_city, '-')                                                   AS pl_city,
        sum(COALESCE(get_session_days(s.session_name, s.start_date_utc, s.end_date_utc), 1) * ft.quantity) AS tickets_sold,
        sum(ft.unitary_price * ft.quantity::double precision)                             AS total_gross_revenue,
        sum(ft.unitary_price * ft.quantity::double precision * er.rate::double precision) AS total_gross_revenue_usd,
@@ -90,7 +90,7 @@ FROM fever_tickets ft
          LEFT JOIN exchange_rate er ON er.currency = fp.currency
          LEFT JOIN purchase_locations pl ON pl.purchase_id = fp.id
          LEFT JOIN countries c ON c.country_code = pl.pl_country_code
-WHERE ft.status <> ' CANCELLED '
+WHERE ft.status <> 'CANCELLED'
   AND s.is_wait_list = FALSE
   AND ep.ticket_category_id IS NOT NULL
 GROUP BY e.event_id, e.event_name, s.session_id, s.session_name, tc.category_id, tc.category, fp.payment_method,
