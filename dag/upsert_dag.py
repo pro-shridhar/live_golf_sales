@@ -37,7 +37,9 @@ tables_config = {
             "id","created_date_utc","updated_date_utc","last_ticket_cancelled_date_utc","last_ticket_transferred_date_utc",
             "surcharge","currency","purchase_channel","payment_method","billing_zip_code","purchase_location_sources","coupon",
             "buyer_id","buyer_email","buyer_first_name","buyer_last_name","buyer_date_of_birth","buyer_language","buyer_marketing_preference",
-            "utm_campaign","utm_content","utm_medium","utm_source","utm_term","utm_referring_domain"
+            "utm_campaign","utm_content","utm_medium","utm_source","utm_term","utm_referring_domain",
+            # -------- NEW FIELDS from flattened purchase_location_sources --------
+            "pl_city_name", "pl_country_code", "pl_region_code", "pl_postal_code","pl_quality"
         ],
         "pk": "id",
         "view": "vw_fever_purchases"

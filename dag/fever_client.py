@@ -41,17 +41,23 @@ class FeverClient:
             "&included_fields=buyer"
         )
 
-        while True:
+        # Step 1: Poll until data is ready or timeout
+        max_attempts = int(timeout_seconds / poll_interval)
+        response_data = None
+
+        for attempt in range(max_attempts):
             url = f"{self.api_url}/reports/order-sales/search/{search_id}?page=0{included_fields}"
             r = self.session.get(url, headers=headers, timeout=60)
+
             if r.status_code == 202:
-                if time.time() - start > timeout_seconds:
-                    raise TimeoutError("Search polling timed out.")
                 time.sleep(poll_interval)
                 continue
+
             r.raise_for_status()
             response_data = r.json()
             break
+        else:
+            raise TimeoutError("Search polling timed out.")
 
         partition_info = response_data.get("partition_info", [])
         all_records = []
@@ -66,7 +72,7 @@ class FeverClient:
             all_records.extend(rr.json().get("data", []))
 
         return all_records
-
+    
     def get_order_sales(self, date_from: str, date_to: str, date_field: str = "CREATED_DATE_UTC") -> Tuple[List[Dict], str]:
         try:
             token = self._get_token()
@@ -128,6 +134,87 @@ class FeverClient:
                 )
 
             return data, None
+
+        except Exception as e:
+            return [], str(e)
+        
+    def get_sessions(self):
+        """Fetch all session data from Fever API (with pagination)."""
+        try:
+            token = self._get_token()
+            headers = {
+                "Content-Type": "application/json",
+                "Authorization": f"Bearer {token}",
+            }
+
+            # Step 1: Initiate session search
+            search_url = f"{self.api_url}/sessions/search"
+            r = self.session.post(search_url, json={"session_ids": []}, headers=headers, timeout=60)
+
+            if r.status_code != 202:
+                raise ValueError(f"Unexpected response: {r.status_code}, {r.text}")
+
+            search_id = r.json().get("search_id")
+            if not search_id:
+                raise ValueError(f"No search_id found in response: {r.text}")
+
+            # Step 2: Poll until data is ready (bounded by time)
+            max_wait = 300  # seconds
+            poll_interval = 5
+            start = time.time()
+            response = None
+
+            while time.time() - start <= max_wait:
+                page_url = f"{self.api_url}/sessions/search/{search_id}?page=0"
+                rr = self.session.get(page_url, headers=headers, timeout=60)
+
+                if rr.status_code == 202:
+                    time.sleep(poll_interval)
+                    continue
+
+                rr.raise_for_status()
+                response = rr.json()
+                break
+
+            if not response:
+                raise TimeoutError("Session polling timed out.")
+
+            # Step 3: Fetch all pages safely (bounded by max_pages)
+            all_data = []
+            max_pages = 500  # safety cap
+            page = 0
+
+            while page < max_pages:
+                page_url = f"{self.api_url}/sessions/search/{search_id}?page={page}"
+                rr = self.session.get(page_url, headers=headers, timeout=60)
+
+                # Gracefully handle 400 (invalid page)
+                if rr.status_code == 400:
+                    # Stop pagination — no more pages
+                    break
+
+                rr.raise_for_status()
+                response = rr.json()
+                data = response.get("data", [])
+                if not data:
+                    break
+
+                all_data.extend(data)
+
+                meta = response.get("meta", {})
+                current_page = meta.get("current_page", page)
+                total_pages = meta.get("total_pages")
+
+                if total_pages is not None and current_page + 1 >= total_pages:
+                    break
+
+                page += 1
+                time.sleep(0.5)
+
+            if page >= max_pages:
+                raise ValueError(f"Pagination exceeded safe limit ({max_pages}).")
+
+            return all_data, None
 
         except Exception as e:
             return [], str(e)

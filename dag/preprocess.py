@@ -265,24 +265,45 @@ def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd
         if col not in purchases_with_all.columns:
             purchases_with_all[col] = pd.NA
 
+     # Keep original list column untouched but create a temporary column for explosion
+    purchases_with_all["_tmp_location"] = purchases_with_all["purchase_location_sources"]
+
+    # Explode _tmp_location for all rows (even empty lists)
+    purchases_exploded = purchases_with_all.explode("_tmp_location", ignore_index=True)
+
+    # Flatten the exploded item
+    def extract_location_fields(x):
+        if isinstance(x, dict):
+            return {
+                "pl_city_name": x.get("city_name"),
+                "pl_country_code": x.get("country_code"),
+                "pl_region_code": x.get("region_code"),
+                "pl_postal_code": x.get("postal_code"),
+                "pl_quality": x.get("quality"),
+            }
+        return {
+            "pl_city_name": None,
+            "pl_country_code": None,
+            "pl_region_code": None,
+            "pl_postal_code": None,
+            "pl_quality": None,
+        }
+
+    pls_df = purchases_exploded["_tmp_location"].apply(extract_location_fields).apply(pd.Series)
+
     # Mapping with type safety
     purchases_df["id"] = purchases_with_all["id"].astype("Int64")
-    purchases_df["created_date_utc"] = pd.to_datetime(purchases_with_all["created_date_utc"], errors='coerce')
-    purchases_df["updated_date_utc"] = pd.to_datetime(purchases_with_all["updated_date_utc"], errors='coerce')
-    purchases_df["last_ticket_cancelled_date_utc"] = pd.to_datetime(purchases_with_all["last_ticket_cancelled_date_utc"], errors='coerce')
-    purchases_df["last_ticket_transferred_date_utc"] = pd.to_datetime(purchases_with_all["last_ticket_transferred_date_utc"], errors='coerce')
     purchases_df["surcharge"] = pd.to_numeric(purchases_with_all["surcharge"], errors='coerce')
     purchases_df["currency"] = purchases_with_all["currency"].astype(str)
     purchases_df["purchase_channel"] = purchases_with_all["purchase_channel"].astype(str)
     purchases_df["payment_method"] = purchases_with_all["payment_method"].astype(str)
     purchases_df["billing_zip_code"] = purchases_with_all["billing_zip_code"].astype(str)
-    purchases_df["purchase_location_sources"] = purchases_with_all["purchase_location_sources"].astype(str)
+    purchases_df["purchase_location_sources"] = purchases_with_all["purchase_location_sources"].apply(lambda x: json.dumps(x))
     purchases_df["coupon"] = purchases_with_all["coupon"].astype(str)
     purchases_df["buyer_id"] = purchases_with_all["buyer_id"].astype("Int64")
     purchases_df["buyer_email"] = purchases_with_all["buyer_email"].astype(str)
     purchases_df["buyer_first_name"] = purchases_with_all["buyer_first_name"].astype(str)
     purchases_df["buyer_last_name"] = purchases_with_all["buyer_last_name"].astype(str)
-    purchases_df["buyer_date_of_birth"] = pd.to_datetime(purchases_with_all["buyer_date_of_birth"], errors='coerce').dt.date
     purchases_df["buyer_language"] = purchases_with_all["buyer_language"].astype(str)
     purchases_df["buyer_marketing_preference"] = purchases_with_all["buyer_marketing_preference"].astype(str)
     purchases_df["utm_campaign"] = purchases_with_all["utm_campaign"].astype(str)
@@ -291,6 +312,16 @@ def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd
     purchases_df["utm_source"] = purchases_with_all["utm_source"].astype(str)
     purchases_df["utm_term"] = purchases_with_all["utm_term"].astype(str)
     purchases_df["utm_referring_domain"] = purchases_with_all["utm_referring_domain"].astype(str)
+
+    purchases_df = pd.concat([purchases_exploded.drop(columns=["_tmp_location"]), pls_df], axis=1)
+    purchases_df = purchases_df.drop(columns=[
+        "buyer", "tickets", "plan", "partner", "modified_date_utc","parent_order_id","utm"
+    ], errors="ignore")
+    purchases_df["created_date_utc"] = pd.to_datetime(purchases_df["created_date_utc"], errors='coerce', utc=True)
+    purchases_df["updated_date_utc"] = pd.to_datetime(purchases_df["updated_date_utc"], errors='coerce', utc=True)
+    purchases_df["last_ticket_cancelled_date_utc"] = pd.to_datetime(purchases_df["last_ticket_cancelled_date_utc"], errors='coerce', utc=True)
+    purchases_df["last_ticket_transferred_date_utc"] = pd.to_datetime(purchases_df["last_ticket_transferred_date_utc"], errors='coerce', utc=True)
+    purchases_df["buyer_date_of_birth"] = pd.to_datetime(purchases_df["buyer_date_of_birth"], errors='coerce').dt.date
 
     return purchases_df, partners_df, plans_df, tickets_df
 
@@ -363,3 +394,37 @@ def flatten_plans(records: list[dict]) -> pd.DataFrame:
     df.drop_duplicates(subset=["plan_id"], inplace=True)
 
     return df
+
+def flatten_sessions(records):
+    """
+    Flatten Fever session data.
+    """
+    if not records:
+        return pd.DataFrame()
+
+    session_rows = []
+    for rec in records:
+        session = rec  # in your example, each record *is* a session
+
+        venue = session.get("venue") or {}
+        session_rows.append({
+            "session_id": session.get("id"),
+            "session_name": session.get("name"),
+            "available_tickets": session.get("available_tickets"),
+            "capacity": session.get("capacity"),
+            "end_date_utc": pd.to_datetime(session.get("end_date_utc"), errors="coerce"),
+            "first_purchasable_date_utc": pd.to_datetime(session.get("first_purchasable_date_utc"), errors="coerce"),
+            "is_addon": session.get("is_addon"),
+            "is_wait_list": session.get("is_wait_list"),
+            "start_date_utc": pd.to_datetime(session.get("start_date_utc"), errors="coerce"),
+            "venue_city": venue.get("city"),
+            "venue_country": venue.get("country"),
+            "venue_name": venue.get("name"),
+            "venue_timezone": venue.get("timezone"),
+        })
+
+    df = pd.DataFrame(session_rows)
+    if not df.empty:
+        df.drop_duplicates(subset=["session_id"], inplace=True)
+    return df
+
