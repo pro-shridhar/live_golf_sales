@@ -255,12 +255,14 @@ def flatten_records(
             # Replace empty strings with None, then convert to datetime (errors='coerce' handles None → NaT)
             tickets_df[col] = tickets_df[col].replace(['', None], pd.NA)
             tickets_df[col] = pd.to_datetime(tickets_df[col], errors='coerce')
-        # date-only columns - keep as datetime64 dtype, pandas will convert to date type in PostgreSQL
+        # date-only columns - format as date strings (YYYY-MM-DD) for text columns in PostgreSQL
         for col in ["owner_date_of_birth","session_first_purchasable_date_utc"]:
             tickets_df[col] = tickets_df[col].replace(['', None], pd.NA)
             tickets_df[col] = pd.to_datetime(tickets_df[col], errors='coerce')
-            # Force dtype to datetime64[ns] to prevent pandas from converting to object when all values are NaT
-            tickets_df[col] = tickets_df[col].astype('datetime64[ns]')
+            # Format as date-only string (YYYY-MM-DD) to avoid timestamp conversion
+            tickets_df[col] = tickets_df[col].dt.strftime('%Y-%m-%d')
+            # Replace 'NaT' strings (from NaT datetime) with None
+            tickets_df[col] = tickets_df[col].replace('NaT', None)
         # all remaining columns to string - preserve None as None, not "None" string
         str_cols = set(tickets_cols) - set(tickets_df.select_dtypes(include=['Int64','boolean','float','datetime']).columns)
         for col in str_cols:
