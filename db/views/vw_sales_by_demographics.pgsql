@@ -1,60 +1,14 @@
-create or replace view public.vw_sales_by_demographics as WITH purchase_locations AS (
-  SELECT fp_1.id AS purchase_id,
-    COALESCE(
-      NULLIF(
-        (
-          regexp_match(
-            fp_1.purchase_location_sources,
-            'country_code[''"\s:]+([A-Z]{2})'
-          )
-        ) [1],
-        '-'
-      ),
-      NULLIF(
-        (
-          regexp_match(
-            fp_1.purchase_location_sources,
-            'country_code[''"\s:]+([A-Z]{2})'
-          )
-        ) [1],
-        'None'
-      )
-    ) AS pl_country_code,
-    NULLIF(
-      NULLIF(
-        (
-          regexp_match(
-            fp_1.purchase_location_sources,
-            'region_code[''"\s:]+([^''"",}]+)'
-          )
-        ) [1],
-        'None'
-      ),
-      '-'
-    ) AS pl_region_code,
-    COALESCE(
-      NULLIF(
-        NULLIF(
-          TRIM(
-            BOTH
-            FROM (
-                regexp_match(
-                  fp_1.purchase_location_sources,
-                  'city_name[''"\s:]+([^''"",}]+)'
-                )
-              ) [1]
-          ),
-          'None'
-        ),
-        '-'
-      ),
-      '-'
-    ) AS pl_city
-  FROM fever_purchases fp_1
-  WHERE fp_1.purchase_location_sources IS NOT NULL
-    AND (
-      TRIM(BOTH FROM fp_1.purchase_location_sources) <> ALL (ARRAY ['None'::text, ''::text, '[]'::text, '""'::text, 'null'::text])
-    )
+create or replace view public.vw_sales_by_demographics as
+WITH purchase_location_from_dump AS (
+    -- Since order_purchase_location_dump has multiple records per purchase_id (one per session_label),
+    SELECT DISTINCT ON (opl.order_id, opl.plan_id)
+        opl.order_id AS purchase_id,
+        opl.plan_id,
+        opl.country AS country_name,
+        NULL AS region_code,
+        opl.city
+    FROM order_purchase_location_dump opl
+    ORDER BY opl.order_id, opl.plan_id, opl.session_label
 )
 SELECT e.event_id,
        e.event_name,
@@ -66,20 +20,17 @@ SELECT e.event_id,
        CASE
            WHEN fp.buyer_date_of_birth IS NOT NULL THEN date_part('year',
                                                                   age(fp.buyer_date_of_birth::timestamp with time zone))
-           ELSE NULL::double precision
+           ELSE NULL
            END                                                                           AS buyer_age,
-       ft.venue_country                                                                  AS purchase_country,
-       ft.venue_city                                                                     AS purchase_city,
-       ft.venue_name                                                                     AS purchase_venue,
-       pl.pl_country_code,
-       COALESCE(c.country_name, 'Other'::character varying)                              AS pl_country,
-       pl.pl_region_code,
-       COALESCE(pl.pl_city, '-')                                                   AS pl_city,
-       sum(COALESCE(get_session_days(s.session_name, s.start_date_utc, s.end_date_utc), 1) * ft.quantity) AS tickets_sold,
-       sum(ft.unitary_price * ft.quantity::double precision)                             AS total_gross_revenue,
-       sum(ft.unitary_price * ft.quantity::double precision * er.rate::double precision) AS total_gross_revenue_usd,
+       COALESCE(plo.country_name, c.country_name) AS pl_country,
+       COALESCE(plo.region_code, fp.pl_region_code) AS pl_region_code,
+       COALESCE(plo.city, fp.pl_city_name) AS pl_city,
+       sum(s.session_days * ft.quantity) AS tickets_sold,
+       sum(ft.unitary_price * ft.quantity)                             AS total_gross_revenue,
+       sum(ft.unitary_price * ft.quantity * er.rate) AS total_gross_revenue_usd,
        sum(ft.surcharge)                                                                 AS surcharge,
-       sum(ft.discount)                                                                  AS discount
+       sum(ft.discount)                                                                  AS discount,
+       count(DISTINCT fp.id)                                                                 AS purchase_count
 FROM fever_tickets ft
          JOIN fever_sessions s ON ft.session_id = s.session_id
          JOIN fever_plans p ON ft.purchase_id = p.purchase_id
@@ -88,11 +39,17 @@ FROM fever_tickets ft
          LEFT JOIN ticket_category tc ON tc.category_id = ep.ticket_category_id
          LEFT JOIN fever_purchases fp ON fp.id = ft.purchase_id
          LEFT JOIN exchange_rate er ON er.currency = fp.currency
-         LEFT JOIN purchase_locations pl ON pl.purchase_id = fp.id
-         LEFT JOIN countries c ON c.country_code = pl.pl_country_code
+         LEFT JOIN purchase_location_from_dump plo ON fp.id = plo.purchase_id AND p.plan_id = plo.plan_id
+         LEFT JOIN countries c ON c.country_code = fp.pl_country_code
 WHERE ft.status <> 'CANCELLED'
   AND s.is_wait_list = FALSE
   AND ep.ticket_category_id IS NOT NULL
-GROUP BY e.event_id, e.event_name, s.session_id, s.session_name, tc.category_id, tc.category, fp.payment_method,
-         fp.buyer_date_of_birth, ft.venue_country, ft.venue_city, ft.venue_name, c.country_name, pl.pl_country_code,
-         pl.pl_region_code, pl.pl_city;
+GROUP BY
+    e.event_id, e.event_name,
+    s.session_id, s.session_name,
+    tc.category_id, tc.category,
+    fp.payment_method,
+    fp.buyer_date_of_birth,
+    fp.pl_country_code, fp.pl_region_code, fp.pl_city_name,
+    plo.country_name, plo.region_code, plo.city,
+    c.country_name;

@@ -21,7 +21,7 @@ SELECT e.event_id,
     WHEN s.is_addon = true THEN 1
     ELSE 0
   END AS is_addon,
-  SUM(COALESCE(get_session_days(s.session_name, s.start_date_utc, s.end_date_utc), 1) * ft.quantity) AS tickets_sold,
+  SUM(s.session_days * ft.quantity) AS tickets_sold,
   CASE
     WHEN ft.is_invite = true THEN 1
     ELSE 0
