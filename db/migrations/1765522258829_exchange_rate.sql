@@ -1,0 +1,10 @@
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('USD', 1.00);
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('SAR', 3.70);
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('HKD', 7.79);
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('SGD', 1.28);
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('ZAR', 17.86);
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('MXN', 20.41);
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('KRW', 1388.82);
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('EUR', 0.92);
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('GBP', 0.81);
+INSERT INTO public.exchange_rate (currency, rate) VALUES ('AUD', 1.45);

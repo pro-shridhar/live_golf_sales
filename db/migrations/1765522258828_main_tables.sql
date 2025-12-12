@@ -1,4 +1,4 @@
-create table public.fever_purchases
+create table IF NOT EXISTS public.fever_purchases
 (
     id                               bigint not null
         constraint pk_fever_purchases
@@ -35,7 +35,7 @@ create table public.fever_purchases
     sync_date                        timestamp with time zone
 );
 
-create table public.fever_partners
+create table IF NOT EXISTS public.fever_partners
 (
     purchase_id  bigint not null
         constraint pk_fever_partners
@@ -45,7 +45,7 @@ create table public.fever_partners
     sync_date    timestamp with time zone
 );
 
-create table public.fever_plans
+create table IF NOT EXISTS public.fever_plans
 (
     purchase_id  bigint not null
         constraint pk_fever_plans
@@ -58,13 +58,13 @@ create table public.fever_plans
     sync_date    timestamp with time zone
 );
 
-create index fever_plans_purchase_id_idx
+create index IF NOT EXISTS fever_plans_purchase_id_idx
     on public.fever_plans (purchase_id);
 
-create index fever_plans_plan_id_idx
+create index IF NOT EXISTS fever_plans_plan_id_idx
     on public.fever_plans (plan_id);
 
-create table public.fever_tickets
+create table IF NOT EXISTS public.fever_tickets
 (
     purchase_id                        bigint,
     ticket_id                          bigint not null
@@ -113,9 +113,9 @@ create table public.fever_tickets
     sync_date                          timestamp with time zone
 );
 
-create index fever_tickets_purchase_id_idx
+create index IF NOT EXISTS fever_tickets_purchase_id_idx
     on public.fever_tickets (purchase_id);
 
-create index fever_tickets_purchase_id_idx1
+create index IF NOT EXISTS fever_tickets_purchase_id_idx1
     on public.fever_tickets (purchase_id)
     where (status <> 'CANCELLED'::text);

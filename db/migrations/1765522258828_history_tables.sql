@@ -1,4 +1,4 @@
-create table public.fever_tickets_history
+create table IF NOT EXISTS public.fever_tickets_history
 (
     purchase_id                        bigint,
     ticket_id                          bigint,
@@ -45,23 +45,23 @@ create table public.fever_tickets_history
     sync_date                          timestamp with time zone
 );
 
-create index idx_fever_tickets_purchase_id
+create index IF NOT EXISTS idx_fever_tickets_purchase_id
     on public.fever_tickets_history (purchase_id);
 
-create index idx_fever_tickets_not_cancelled
+create index IF NOT EXISTS idx_fever_tickets_not_cancelled
     on public.fever_tickets_history (purchase_id)
     where (status <> 'CANCELLED'::text);
 
-create index idx_tickets_history_ticket_id
+create index IF NOT EXISTS idx_tickets_history_ticket_id
     on public.fever_tickets_history (ticket_id);
 
-create index idx_tickets_history_purchase_id
+create index IF NOT EXISTS idx_tickets_history_purchase_id
     on public.fever_tickets_history (purchase_id);
 
-create index idx_tickets_history_ticket_sync_modified
+create index IF NOT EXISTS idx_tickets_history_ticket_sync_modified
     on public.fever_tickets_history (ticket_id asc, sync_date desc);
 
-create table public.fever_purchases_history
+create table IF NOT EXISTS public.fever_purchases_history
 (
     id                               bigint,
     created_date_utc                 timestamp with time zone,
@@ -96,13 +96,13 @@ create table public.fever_purchases_history
     sync_date                        timestamp with time zone default CURRENT_TIMESTAMP
 );
 
-create index idx_purchases_history_id
+create index IF NOT EXISTS idx_purchases_history_id
     on public.fever_purchases_history (id);
 
-create index idx_purchases_history_id_sync_updated
+create index IF NOT EXISTS idx_purchases_history_id_sync_updated
     on public.fever_purchases_history (id asc, sync_date desc);
 
-create table public.fever_partners_history
+create table IF NOT EXISTS public.fever_partners_history
 (
     purchase_id  bigint,
     partner_id   bigint,
@@ -110,13 +110,13 @@ create table public.fever_partners_history
     sync_date    timestamp with time zone
 );
 
-create index idx_partners_history_purchase_id
+create index IF NOT EXISTS idx_partners_history_purchase_id
     on public.fever_partners_history (purchase_id);
 
-create index idx_partners_history_purchase_sync
+create index IF NOT EXISTS idx_partners_history_purchase_sync
     on public.fever_partners_history (purchase_id asc, sync_date desc);
 
-create table public.fever_plans_history
+create table IF NOT EXISTS public.fever_plans_history
 (
     purchase_id  bigint,
     plan_id      bigint,
@@ -127,14 +127,14 @@ create table public.fever_plans_history
     sync_date    timestamp with time zone
 );
 
-create index idx_fever_plans_purchase_id
+create index IF NOT EXISTS idx_fever_plans_purchase_id
     on public.fever_plans_history (purchase_id);
 
-create index idx_fever_plans_plan_id
+create index IF NOT EXISTS idx_fever_plans_plan_id
     on public.fever_plans_history (plan_id);
 
-create index idx_plans_history_purchase_id
+create index IF NOT EXISTS idx_plans_history_purchase_id
     on public.fever_plans_history (purchase_id);
 
-create index idx_plans_history_purchase_sync
+create index IF NOT EXISTS idx_plans_history_purchase_sync
     on public.fever_plans_history (purchase_id asc, sync_date desc);

@@ -1,4 +1,4 @@
-create table public.etl_config_v3
+create table IF NOT EXISTS public.etl_config_v3
 (
     job_name             text not null
         primary key,
@@ -7,13 +7,13 @@ create table public.etl_config_v3
     updated_at           timestamp with time zone default now()
 );
 
-create index idx_event_plans_plan_id
+create index IF NOT EXISTS idx_event_plans_plan_id
     on public.event_plans (plan_id);
 
-create index idx_event_plans_event_id
+create index IF NOT EXISTS idx_event_plans_event_id
     on public.event_plans (event_id);
 
-create table public.events
+create table IF NOT EXISTS public.events
 (
     event_id         integer
         unique,
@@ -25,10 +25,35 @@ create table public.events
     currency         varchar(64)
 );
 
-create table public.event_plans
+create table IF NOT EXISTS public.event_plans
 (
     plan_id            bigint,
     plan_name          text,
     event_id           integer,
     ticket_category_id integer
+);
+
+create table IF NOT EXISTS public.ticket_category
+(
+    category_id integer,
+    category    varchar(256)
+);
+
+create table IF NOT EXISTS public.fever_sessions
+(
+    session_id                 bigint not null
+        primary key,
+    session_name               text,
+    available_tickets          bigint,
+    capacity                   bigint,
+    end_date_utc               timestamp,
+    first_purchasable_date_utc timestamp,
+    is_addon                   boolean,
+    is_wait_list               boolean,
+    start_date_utc             timestamp,
+    venue_city                 text,
+    venue_country              text,
+    venue_name                 text,
+    venue_timezone             text,
+    session_days               integer
 );
