@@ -9,12 +9,12 @@ from livgolf.db_utils import get_engine  # Import your connection function
 # ---------------------------
 tables_config = {
     "fever_partners": {
-        "cols": ["purchase_id","partner_id","partner_name"],
+        "cols": ["purchase_id","partner_id","partner_name","sync_date"],
         "pk": "purchase_id",
         "view": "vw_fever_partners"
     },
     "fever_plans": {
-        "cols": ["purchase_id","plan_id","plan_name","launch","taxonomies","gallery_urls"],
+        "cols": ["purchase_id","plan_id","plan_name","launch","taxonomies","gallery_urls","sync_date"],
         "pk": "purchase_id",
         "view": "vw_fever_plans"
     },
@@ -27,7 +27,8 @@ tables_config = {
             "owner_first_name","owner_last_name","owner_marketing_preference","owner_date_of_birth","owner_language",
             "plan_codes","session_id","session_name","session_start_date_utc","session_end_date_utc",
             "session_available_tickets","session_capacity","session_first_purchasable_date_utc",
-            "session_is_addon","session_is_wait_list","venue_name","venue_city","venue_country","venue_timezone"
+            "session_is_addon","session_is_wait_list","venue_name","venue_city","venue_country","venue_timezone",
+            "sync_date"
         ],
         "pk": "ticket_id",
         "view": "vw_fever_tickets"
@@ -39,7 +40,8 @@ tables_config = {
             "buyer_id","buyer_email","buyer_first_name","buyer_last_name","buyer_date_of_birth","buyer_language","buyer_marketing_preference",
             "utm_campaign","utm_content","utm_medium","utm_source","utm_term","utm_referring_domain",
             # -------- NEW FIELDS from flattened purchase_location_sources --------
-            "pl_city_name", "pl_country_code", "pl_region_code", "pl_postal_code","pl_quality"
+            "pl_city_name", "pl_country_code", "pl_region_code", "pl_postal_code","pl_quality",
+            "sync_date"
         ],
         "pk": "id",
         "view": "vw_fever_purchases"

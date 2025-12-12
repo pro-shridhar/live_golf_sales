@@ -2,7 +2,9 @@
 import pandas as pd
 import json
 import ast
-from typing import List, Dict, Tuple
+import re
+from datetime import datetime, timezone
+from typing import List, Dict, Tuple, Optional
 
 def parse_json_safe(x):
     if x is None:
@@ -24,7 +26,23 @@ def parse_json_safe(x):
             except Exception:
                 return None
 
-def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def flatten_records(
+    records: List[Dict],
+    sync_date: Optional[datetime] = None
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """
+    Flatten nested API records into normalized DataFrames.
+
+    Args:
+        records: List of purchase records from Fever API
+        sync_date: Timestamp when this batch was processed. If None, uses current UTC time.
+
+    Returns:
+        Tuple of (purchases_df, partners_df, plans_df, tickets_df)
+    """
+    if sync_date is None:
+        sync_date = datetime.now(timezone.utc)
+
     if not records:
         # return empty DataFrames with expected columns
         purchases_cols = [
@@ -99,10 +117,16 @@ def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd
         plans_df = pd.DataFrame({
             "purchase_id": plans_df["purchase_id"].astype("Int64"),
             "plan_id": plans_df["plan_id"].astype("Int64"),
-            "plan_name": plans_df["plan_name"].astype(str),
-            "launch": pd.to_datetime(plans_df.get("launch"), errors='coerce'),
-            "taxonomies": plans_df.get("taxonomies").astype(str),
-            "gallery_urls": plans_df.get("gallery_urls").astype(str),
+            "plan_name": plans_df["plan_name"].apply(
+                lambda x: str(x) if pd.notna(x) and x != '' else None
+            ),
+            "launch": pd.to_datetime(plans_df.get("launch").replace(['', None], pd.NA), errors='coerce'),
+            "taxonomies": plans_df.get("taxonomies").apply(
+                lambda x: str(x) if pd.notna(x) and x != '' else None
+            ),
+            "gallery_urls": plans_df.get("gallery_urls").apply(
+                lambda x: str(x) if pd.notna(x) and x != '' else None
+            ),
         })
     else:
         plans_df = pd.DataFrame(columns=["purchase_id","plan_id","plan_name","launch","taxonomies","gallery_urls"])
@@ -200,26 +224,49 @@ def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd
             "is_invite":"boolean","owner_marketing_preference":"boolean",
             "session_id":"Int64","session_is_addon":"boolean","session_is_wait_list":"boolean"
         })
+
+        # Convert owner_id: int → bigint → string (without .0), keep None as None
+        # Step 1: Convert to nullable Int64 (bigint)
+        tickets_df["owner_id"] = pd.to_numeric(tickets_df["owner_id"], errors='coerce').astype("Int64")
+
+        # Step 2: Convert Int64 to string, preserving None (pd.NA becomes None, not "nan")
+        tickets_df["owner_id"] = tickets_df["owner_id"].apply(
+            lambda x: str(x) if pd.notna(x) else None
+        )
+
+        # Convert parent_ticket_id: int → bigint → string (without .0), keep None as None
+        tickets_df["parent_ticket_id"] = pd.to_numeric(tickets_df["parent_ticket_id"], errors='coerce').astype("Int64")
+        tickets_df["parent_ticket_id"] = tickets_df["parent_ticket_id"].apply(
+            lambda x: str(x) if pd.notna(x) else None
+        )
+
+        # Convert rating_value to numeric, keep None as None (not "None" string)
+        tickets_df["rating_value"] = pd.to_numeric(tickets_df["rating_value"], errors='coerce')
         
-        tickets_df["owner_id"] = tickets_df["owner_id"].astype(str)
-        
-        # numeric columns
+        # numeric columns - force float64 to match DB schema (double precision)
         for col in ["unitary_price","surcharge","discount","session_available_tickets","session_capacity"]:
-            tickets_df[col] = pd.to_numeric(tickets_df[col], errors='coerce')
-        # datetime columns
+            tickets_df[col] = pd.to_numeric(tickets_df[col], errors='coerce').astype('float64')
+        # datetime columns - convert empty strings to None first, then pd.to_datetime handles NULL correctly
         for col in [
             "created_date_utc","modified_date_utc","purchase_date_utc","redeemed_date_utc",
             "cancellation_date_utc","cancellation_first_date_utc","last_transferred_date_utc",
             "session_start_date_utc","session_end_date_utc"
         ]:
+            # Replace empty strings with None, then convert to datetime (errors='coerce' handles None → NaT)
+            tickets_df[col] = tickets_df[col].replace(['', None], pd.NA)
             tickets_df[col] = pd.to_datetime(tickets_df[col], errors='coerce')
-        # date-only columns
+        # date-only columns - keep as datetime64 dtype, pandas will convert to date type in PostgreSQL
         for col in ["owner_date_of_birth","session_first_purchasable_date_utc"]:
-            tickets_df[col] = pd.to_datetime(tickets_df[col], errors='coerce').dt.date
-        # all remaining columns to string
+            tickets_df[col] = tickets_df[col].replace(['', None], pd.NA)
+            tickets_df[col] = pd.to_datetime(tickets_df[col], errors='coerce')
+            # Force dtype to datetime64[ns] to prevent pandas from converting to object when all values are NaT
+            tickets_df[col] = tickets_df[col].astype('datetime64[ns]')
+        # all remaining columns to string - preserve None as None, not "None" string
         str_cols = set(tickets_cols) - set(tickets_df.select_dtypes(include=['Int64','boolean','float','datetime']).columns)
         for col in str_cols:
-            tickets_df[col] = tickets_df[col].astype(str)
+            tickets_df[col] = tickets_df[col].apply(
+                lambda x: str(x) if pd.notna(x) and x != '' else None
+            )
 
     # --- BUYER + UTM ---
     buyers, utms = [], []
@@ -291,37 +338,61 @@ def flatten_records(records: List[Dict]) -> Tuple[pd.DataFrame, pd.DataFrame, pd
 
     pls_df = purchases_exploded["_tmp_location"].apply(extract_location_fields).apply(pd.Series)
 
-    # Mapping with type safety
+    # Mapping with type safety - preserve None as None, not "None" string
     purchases_df["id"] = purchases_with_all["id"].astype("Int64")
     purchases_df["surcharge"] = pd.to_numeric(purchases_with_all["surcharge"], errors='coerce')
-    purchases_df["currency"] = purchases_with_all["currency"].astype(str)
-    purchases_df["purchase_channel"] = purchases_with_all["purchase_channel"].astype(str)
-    purchases_df["payment_method"] = purchases_with_all["payment_method"].astype(str)
-    purchases_df["billing_zip_code"] = purchases_with_all["billing_zip_code"].astype(str)
+
+    # String columns - preserve None as None
+    for col in ["currency", "purchase_channel", "payment_method", "billing_zip_code", "buyer_email",
+                "buyer_first_name", "buyer_last_name", "buyer_language", "buyer_marketing_preference",
+                "utm_campaign", "utm_content", "utm_medium", "utm_source", "utm_term", "utm_referring_domain"]:
+        purchases_df[col] = purchases_with_all[col].apply(
+            lambda x: str(x) if pd.notna(x) and x != '' else None
+        )
+
     purchases_df["purchase_location_sources"] = purchases_with_all["purchase_location_sources"].apply(lambda x: json.dumps(x))
-    purchases_df["coupon"] = purchases_with_all["coupon"].astype(str)
+    purchases_df["coupon"] = purchases_with_all["coupon"].apply(
+        lambda x: str(x) if pd.notna(x) and x != '' else None
+    )
     purchases_df["buyer_id"] = purchases_with_all["buyer_id"].astype("Int64")
-    purchases_df["buyer_email"] = purchases_with_all["buyer_email"].astype(str)
-    purchases_df["buyer_first_name"] = purchases_with_all["buyer_first_name"].astype(str)
-    purchases_df["buyer_last_name"] = purchases_with_all["buyer_last_name"].astype(str)
-    purchases_df["buyer_language"] = purchases_with_all["buyer_language"].astype(str)
-    purchases_df["buyer_marketing_preference"] = purchases_with_all["buyer_marketing_preference"].astype(str)
-    purchases_df["utm_campaign"] = purchases_with_all["utm_campaign"].astype(str)
-    purchases_df["utm_content"] = purchases_with_all["utm_content"].astype(str)
-    purchases_df["utm_medium"] = purchases_with_all["utm_medium"].astype(str)
-    purchases_df["utm_source"] = purchases_with_all["utm_source"].astype(str)
-    purchases_df["utm_term"] = purchases_with_all["utm_term"].astype(str)
-    purchases_df["utm_referring_domain"] = purchases_with_all["utm_referring_domain"].astype(str)
 
     purchases_df = pd.concat([purchases_exploded.drop(columns=["_tmp_location"]), pls_df], axis=1)
     purchases_df = purchases_df.drop(columns=[
         "buyer", "tickets", "plan", "partner", "modified_date_utc","parent_order_id","utm"
     ], errors="ignore")
-    purchases_df["created_date_utc"] = pd.to_datetime(purchases_df["created_date_utc"], errors='coerce', utc=True)
-    purchases_df["updated_date_utc"] = pd.to_datetime(purchases_df["updated_date_utc"], errors='coerce', utc=True)
-    purchases_df["last_ticket_cancelled_date_utc"] = pd.to_datetime(purchases_df["last_ticket_cancelled_date_utc"], errors='coerce', utc=True)
-    purchases_df["last_ticket_transferred_date_utc"] = pd.to_datetime(purchases_df["last_ticket_transferred_date_utc"], errors='coerce', utc=True)
-    purchases_df["buyer_date_of_birth"] = pd.to_datetime(purchases_df["buyer_date_of_birth"], errors='coerce').dt.date
+    
+    # CRITICAL: Deduplicate exploded locations - keep HIGHEST quality location per purchase
+    # After explosion, multiple location sources create duplicate rows for same purchase_id
+    # We must deduplicate BEFORE comparison to avoid false positives
+    if not purchases_df.empty and 'pl_quality' in purchases_df.columns:
+        # Create quality ranking
+        quality_rank = {'HIGH': 3, 'MEDIUM': 2, 'LOW': 1, None: 0}
+        purchases_df['_quality_rank'] = purchases_df['pl_quality'].map(quality_rank).fillna(0)
+        
+        # Sort by ID and quality rank (highest first), then keep first occurrence
+        purchases_df = purchases_df.sort_values(
+            by=['id', '_quality_rank'], 
+            ascending=[True, False]
+        ).drop_duplicates(subset=['id'], keep='first').drop(columns=['_quality_rank'])
+        
+        # Reset index after deduplication
+        purchases_df = purchases_df.reset_index(drop=True)
+    # Datetime columns - replace empty strings with NA, then convert (errors='coerce' handles NULL → NaT)
+    for col in ["created_date_utc", "updated_date_utc", "last_ticket_cancelled_date_utc", "last_ticket_transferred_date_utc"]:
+        purchases_df[col] = purchases_df[col].replace(['', None], pd.NA)
+        purchases_df[col] = pd.to_datetime(purchases_df[col], errors='coerce', utc=True)
+    # Date-only column - keep as datetime64 dtype, pandas will convert to date type in PostgreSQL
+    # Explicitly ensure dtype is datetime64[ns] even when all values are NaT
+    purchases_df["buyer_date_of_birth"] = purchases_df["buyer_date_of_birth"].replace(['', None], pd.NA)
+    purchases_df["buyer_date_of_birth"] = pd.to_datetime(purchases_df["buyer_date_of_birth"], errors='coerce')
+    # Force dtype to datetime64[ns] to prevent pandas from converting to object when all values are NaT
+    purchases_df["buyer_date_of_birth"] = purchases_df["buyer_date_of_birth"].astype('datetime64[ns]')
+
+    # Add sync_date to all DataFrames for ETL tracking
+    purchases_df["sync_date"] = sync_date
+    partners_df["sync_date"] = sync_date
+    plans_df["sync_date"] = sync_date
+    tickets_df["sync_date"] = sync_date
 
     return purchases_df, partners_df, plans_df, tickets_df
 
@@ -412,11 +483,11 @@ def flatten_sessions(records):
             "session_name": session.get("name"),
             "available_tickets": session.get("available_tickets"),
             "capacity": session.get("capacity"),
-            "end_date_utc": pd.to_datetime(session.get("end_date_utc"), errors="coerce"),
-            "first_purchasable_date_utc": pd.to_datetime(session.get("first_purchasable_date_utc"), errors="coerce"),
+            "end_date_utc": session.get("end_date_utc"),
+            "first_purchasable_date_utc": session.get("first_purchasable_date_utc"),
             "is_addon": session.get("is_addon"),
             "is_wait_list": session.get("is_wait_list"),
-            "start_date_utc": pd.to_datetime(session.get("start_date_utc"), errors="coerce"),
+            "start_date_utc": session.get("start_date_utc"),
             "venue_city": venue.get("city"),
             "venue_country": venue.get("country"),
             "venue_name": venue.get("name"),
@@ -426,5 +497,106 @@ def flatten_sessions(records):
     df = pd.DataFrame(session_rows)
     if not df.empty:
         df.drop_duplicates(subset=["session_id"], inplace=True)
+        # Convert datetime columns after DataFrame creation
+        for col in ["end_date_utc", "first_purchasable_date_utc", "start_date_utc"]:
+            df[col] = df[col].replace(['', None], pd.NA)
+            df[col] = pd.to_datetime(df[col], errors='coerce')
     return df
 
+
+def calculate_session_days_python(session_name, start_date_utc=None, end_date_utc=None):
+    """
+    Python implementation of get_session_days() SQL function.
+    Extracts session duration from session_name using regex patterns.
+    Falls back to date calculation if no pattern matched.
+
+    Returns:
+        Integer (session days) if pattern matched or calculated, 1 as final fallback.
+
+    Patterns matched:
+        - "3-Day Pass" or "3 Day Pass" → 3
+        - "3-días" or "3 días" → 3
+        - "Monday" or "Friday (13 Feb)" → 1
+        - "Lunes" or "Martes" → 1
+    """
+    # Try pattern matching on session_name if available
+    if session_name and not pd.isna(session_name):
+        session_name_str = str(session_name)
+
+        # Try English "N-Day" or "N Day" pattern (with hyphen or space)
+        match = re.search(r'(\d+)[-\s]+[Dd]ay', session_name_str)
+        if match:
+            return int(match.group(1))
+
+        # Try Spanish "N-días" or "N días" pattern (with hyphen or space)
+        match = re.search(r'(\d+)[-\s]+días', session_name_str)
+        if match:
+            return int(match.group(1))
+
+        # Single day sessions - English weekdays (even with date suffix like "Friday (13 Feb)")
+        if re.search(r'\b(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b', session_name_str, re.IGNORECASE):
+            return 1
+
+        # Spanish weekdays
+        if re.search(r'\b(Lunes|Martes|Miércoles|Jueves|Viernes|Sábado|Domingo)\b', session_name_str, re.IGNORECASE):
+            return 1
+
+    # Fallback: Calculate from dates if both are provided
+    if start_date_utc and end_date_utc:
+        try:
+            start = pd.to_datetime(start_date_utc)
+            end = pd.to_datetime(end_date_utc)
+
+            if pd.notna(start) and pd.notna(end):
+                # Calculate difference in days (minimum 1)
+                diff = (end - start).days
+                return max(1, diff)
+        except Exception:
+            pass
+
+    # Final fallback: default to 1 day
+    return 1
+
+
+def flatten_sessions_with_days(records):
+    """
+    Flatten Fever session data with session_days calculation.
+
+    Calculates session_days during data ingestion using calculate_session_days_python().
+    """
+    if not records:
+        return pd.DataFrame()
+
+    session_rows = []
+    for rec in records:
+        session = rec
+
+        venue = session.get("venue") or {}
+        session_name = session.get("name")
+        start_date_utc = session.get("start_date_utc")
+        end_date_utc = session.get("end_date_utc")
+
+        # Calculate session_days using Python function
+        session_days = calculate_session_days_python(session_name, start_date_utc, end_date_utc)
+
+        session_rows.append({
+            "session_id": session.get("id"),
+            "session_name": session_name,
+            "available_tickets": session.get("available_tickets"),
+            "capacity": session.get("capacity"),
+            "end_date_utc": pd.to_datetime(end_date_utc, errors="coerce"),
+            "first_purchasable_date_utc": pd.to_datetime(session.get("first_purchasable_date_utc"), errors="coerce"),
+            "is_addon": session.get("is_addon"),
+            "is_wait_list": session.get("is_wait_list"),
+            "start_date_utc": pd.to_datetime(start_date_utc, errors="coerce"),
+            "venue_city": venue.get("city"),
+            "venue_country": venue.get("country"),
+            "venue_name": venue.get("name"),
+            "venue_timezone": venue.get("timezone"),
+            "session_days": session_days,
+        })
+
+    df = pd.DataFrame(session_rows)
+    if not df.empty:
+        df.drop_duplicates(subset=["session_id"], inplace=True)
+    return df

@@ -1,0 +1,308 @@
+"""
+Order Sales Resync DAG - Intelligent diff-based sync for historical data
+
+This DAG resyncs sales data with intelligent diff comparison to avoid redundant inserts.
+Schedule: Hourly
+Default: Last 2 hours of data (CREATED_DATE_UTC)
+Configurable: Custom date ranges and date field selection (CREATED_DATE_UTC or UPDATED_DATE_UTC)
+"""
+
+from datetime import datetime, timedelta, timezone
+from airflow.decorators import dag, task
+from airflow.operators.trigger_dagrun import TriggerDagRunOperator
+import logging
+
+from livgolf.fever_client import FeverClient
+from livgolf.preprocess import flatten_records
+from livgolf.db_utils import (
+    bulk_insert_df,
+    get_latest_purchases_by_ids,
+    get_latest_tickets_by_ids,
+    get_latest_partners_by_ids,
+    get_latest_plans_by_ids,
+    compare_and_filter_diffs,
+    get_last_run
+)
+
+# Configuration
+DATE_FIELD = "CREATED_DATE_UTC"  # or "UPDATED_DATE_UTC"
+
+
+@dag(
+    dag_id="order_sales_resync_dag",
+    schedule="@hourly",  # Run every hour
+    start_date=datetime(2025, 1, 1),
+    catchup=False,
+    tags=["fever-api", "resync", "incremental"],
+    default_args={
+        "owner": "data-engineer",
+        "retries": 1,
+        "retry_delay": timedelta(minutes=5),
+    },
+    params={
+        "date_from": None,  # Override with custom date (YYYY-MM-DD HH:MM format)
+        "date_to": None,    # Override with custom date (YYYY-MM-DD HH:MM format)
+        "date_field": DATE_FIELD,  # CREATED_DATE_UTC or UPDATED_DATE_UTC
+    }
+)
+def order_sales_resync():
+    """
+    Resync DAG with intelligent diff comparison.
+
+    Default behavior: Sync last 2 hours of data
+    Manual override: Pass date_from/date_to params for custom range
+    """
+
+    @task()
+    def fetch_partition_metadata(**context):
+        """
+        Fetch partition metadata for the specified date range.
+        Default: Last 2 hours up to the sales DAG watermark (to avoid overlap)
+        """
+        params = context.get("params", {})
+        date_from_param = params.get("date_from")
+        date_to_param = params.get("date_to")
+        date_field = params.get("date_field", DATE_FIELD)
+
+        # Get the sales DAG watermark to avoid processing data that sales DAG handles
+        sales_dag_watermark = get_last_run("order_sales_fetch")
+        logging.info(f"📌 Sales DAG watermark: {sales_dag_watermark}")
+        
+        # Parse watermark once for reuse
+        watermark_dt = datetime.strptime(sales_dag_watermark, "%Y-%m-%d %H:%M")
+        watermark_dt = watermark_dt.replace(tzinfo=timezone.utc)
+
+        # Calculate 2-hour lookback window (default)
+        if not date_from_param or not date_to_param:
+            # Default: Last 2 hours up to the watermark
+            date_to = watermark_dt
+            date_from = watermark_dt - timedelta(hours=2)
+            
+            date_from_str = date_from.strftime("%Y-%m-%d %H:%M")
+            date_to_str = date_to.strftime("%Y-%m-%d %H:%M")
+            
+            logging.info(f"📅 Using default 2-hour window up to sales DAG watermark")
+        else:
+            # User provided custom date range - but still cap at watermark if needed
+            date_to_dt = datetime.strptime(date_to_param, "%Y-%m-%d %H:%M")
+            date_to_dt = date_to_dt.replace(tzinfo=timezone.utc)
+            
+            # Cap date_to at watermark to avoid overlap
+            if date_to_dt > watermark_dt:
+                logging.warning(f"⚠️ Requested date_to ({date_to_param}) exceeds sales DAG watermark ({sales_dag_watermark}). Capping at watermark.")
+                date_to_dt = watermark_dt
+            
+            date_from_str = f"{date_from_param}"
+            date_to_str = date_to_dt.strftime("%Y-%m-%d %H:%M")
+
+        logging.info(f"📅 Resync range: {date_from_str} to {date_to_str} ({date_field})")
+
+        # Fetch partition metadata
+        client = FeverClient()
+        partitions, error = client.get_partition_info(date_from_str, date_to_str, date_field)
+
+        if error:
+            raise Exception(f"Failed to fetch partition metadata: {error}")
+
+        if not partitions:
+            logging.warning("⚠️ No partitions found for date range - no data to resync")
+            return []
+
+        logging.info(f"✅ Found {len(partitions)} partitions to process")
+        return {
+            "partitions": partitions,
+            "date_from": date_from_str,
+            "date_to": date_to_str,
+            "date_field": date_field
+        }
+
+    @task(execution_timeout=timedelta(minutes=45))
+    def process_partitions_with_diff(metadata: dict):
+        """
+        Process each partition with intelligent diff comparison.
+        Only insert new or updated records.
+        """
+        partitions = metadata.get("partitions", [])
+        if not partitions:
+            logging.info("No partitions to process")
+            return 0
+
+        client = FeverClient()
+        sync_date = datetime.now(timezone.utc)
+
+        total_api_records = 0
+        total_purchases_inserted = 0
+        total_tickets_inserted = 0
+        total_partners_inserted = 0
+        total_plans_inserted = 0
+
+        for idx, partition in enumerate(partitions, start=1):
+            endpoint = partition.get("endpoint")
+            if not endpoint:
+                logging.warning(f"⚠️ Partition {idx} missing endpoint - skipping")
+                continue
+
+            logging.info(f"📦 Processing partition {idx}/{len(partitions)}: {endpoint}")
+
+            # Fetch partition data
+            records, error = client.fetch_sales_search_partition(endpoint)
+            if error:
+                logging.error(f"❌ Partition {idx} fetch failed: {error}")
+                continue
+
+            if not records:
+                logging.info(f"⏭️ Partition {idx} empty - skipping")
+                continue
+
+            total_api_records += len(records)
+            logging.info(f"  ↓ Fetched {len(records)} records from API")
+
+            # Flatten records
+            purchases_df, partners_df, plans_df, tickets_df = flatten_records(records, sync_date)
+
+            # Debug logging for tickets
+            logging.info(f"  📊 Preprocessing results:")
+            logging.info(f"     Purchases: {len(purchases_df)} rows")
+            logging.info(f"     Partners:  {len(partners_df)} rows")
+            logging.info(f"     Plans:     {len(plans_df)} rows")
+            logging.info(f"     Tickets:   {len(tickets_df)} rows")
+
+            # === PURCHASES: Diff-based insert ===
+            if not purchases_df.empty:
+                purchase_ids = purchases_df["id"].dropna().astype(int).tolist()
+                logging.info(f"  🔍 Comparing {len(purchase_ids)} purchases...")
+
+                # Fetch latest DB records (by sync_date only, not quality-based)
+                db_purchases_df = get_latest_purchases_by_ids(purchase_ids)
+
+                logging.info(f"     DB purchases: Fetched {len(db_purchases_df)} records from backup for comparison")
+                # Compare and filter diffs
+                diff_purchases_df = compare_and_filter_diffs(
+                    api_df=purchases_df,
+                    db_df=db_purchases_df,
+                    pk="id",
+                    timestamp_col="updated_date_utc"
+                )
+
+                if not diff_purchases_df.empty:
+                    logging.info(f"     Inserting {len(diff_purchases_df)} purchases")
+                    inserted = bulk_insert_df(diff_purchases_df, "fever_purchases_history")
+                    total_purchases_inserted += inserted
+                    logging.info(f"  ✅ Inserted {inserted}/{len(purchases_df)} purchases (skipped {len(purchases_df) - inserted} unchanged)")
+                else:
+                    logging.info(f"  ⏭️ All {len(purchases_df)} purchases already up-to-date - skipped")
+
+            # === TICKETS: Diff-based insert ===
+            if not tickets_df.empty:
+                ticket_ids = tickets_df["ticket_id"].dropna().astype(int).tolist()
+                logging.info(f"  🔍 Comparing {len(ticket_ids)} tickets...")
+                logging.info(f"     API tickets: {len(tickets_df)} total, {len(ticket_ids)} unique ticket_ids")
+
+                # Fetch latest DB records (by sync_date only, not modified_date)
+                db_tickets_df = get_latest_tickets_by_ids(ticket_ids)
+                logging.info(f"     DB tickets: Fetched {len(db_tickets_df)} records from backup for comparison")
+
+                # Compare and filter diffs
+                diff_tickets_df = compare_and_filter_diffs(
+                    api_df=tickets_df,
+                    db_df=db_tickets_df,
+                    pk="ticket_id",
+                    timestamp_col="modified_date_utc"
+                )
+
+                if not diff_tickets_df.empty:
+                    logging.info(f"     Inserting {len(diff_tickets_df)} tickets")
+                    inserted = bulk_insert_df(diff_tickets_df, "fever_tickets_history")
+                    total_tickets_inserted += inserted
+                    logging.info(f"  ✅ Inserted {inserted}/{len(tickets_df)} tickets (skipped {len(tickets_df) - inserted} unchanged)")
+                else:
+                    logging.info(f"  ⏭️ All {len(tickets_df)} tickets already up-to-date - skipped")
+            else:
+                logging.warning(f"  ⚠️ No tickets found in this partition (tickets_df is empty)")
+
+            # === PARTNERS: Diff-based insert ===
+            if not partners_df.empty:
+                purchase_ids = partners_df["purchase_id"].dropna().astype(int).tolist()
+                logging.info(f"  🔍 Comparing {len(purchase_ids)} partners...")
+
+                # Fetch latest DB records (by sync_date only)
+                db_partners_df = get_latest_partners_by_ids(purchase_ids)
+                logging.info(f"     DB partners: Fetched {len(db_partners_df)} records from backup for comparison")
+
+                # Compare and filter diffs
+                diff_partners_df = compare_and_filter_diffs(
+                    api_df=partners_df,
+                    db_df=db_partners_df,
+                    pk="purchase_id",
+                    timestamp_col="created_date_utc"
+                )
+
+                if not diff_partners_df.empty:
+                    logging.info(f"     Inserting {len(diff_partners_df)} partners")
+                    inserted = bulk_insert_df(diff_partners_df, "fever_partners_history")
+                    total_partners_inserted += inserted
+                    logging.info(f"  ✅ Inserted {inserted}/{len(partners_df)} partners (skipped {len(partners_df) - inserted} unchanged)")
+                else:
+                    logging.info(f"  ⏭️ All {len(partners_df)} partners already up-to-date - skipped")
+
+            # === PLANS: Diff-based insert ===
+            if not plans_df.empty:
+                purchase_ids = plans_df["purchase_id"].dropna().astype(int).tolist()
+                logging.info(f"  🔍 Comparing {len(purchase_ids)} plans...")
+
+                # Fetch latest DB records (by sync_date only)
+                db_plans_df = get_latest_plans_by_ids(purchase_ids)
+                logging.info(f"     DB plans: Fetched {len(db_plans_df)} records from backup for comparison")
+
+                # Compare and filter diffs
+                diff_plans_df = compare_and_filter_diffs(
+                    api_df=plans_df,
+                    db_df=db_plans_df,
+                    pk="purchase_id",
+                    timestamp_col="launch"
+                )
+
+                if not diff_plans_df.empty:
+                    logging.info(f"     Inserting {len(diff_plans_df)} plans")
+                    inserted = bulk_insert_df(diff_plans_df, "fever_plans_history")
+                    total_plans_inserted += inserted
+                    logging.info(f"  ✅ Inserted {inserted}/{len(plans_df)} plans (skipped {len(plans_df) - inserted} unchanged)")
+                else:
+                    logging.info(f"  ⏭️ All {len(plans_df)} plans already up-to-date - skipped")
+
+        # Summary
+        logging.info("=" * 60)
+        logging.info("📊 RESYNC SUMMARY")
+        logging.info("=" * 60)
+        logging.info(f"Total API records fetched:     {total_api_records}")
+        logging.info(f"Purchases inserted (diff):     {total_purchases_inserted}")
+        logging.info(f"Tickets inserted (diff):       {total_tickets_inserted}")
+        logging.info(f"Partners inserted (diff):      {total_partners_inserted}")
+        logging.info(f"Plans inserted (diff):         {total_plans_inserted}")
+        logging.info("=" * 60)
+
+        return {
+            "total_api_records": total_api_records,
+            "purchases_inserted": total_purchases_inserted,
+            "tickets_inserted": total_tickets_inserted,
+            "partners_inserted": total_partners_inserted,
+            "plans_inserted": total_plans_inserted
+        }
+
+    # Define flow
+    metadata = fetch_partition_metadata()
+    result = process_partitions_with_diff(metadata)
+
+    # Trigger upsert DAG to refresh main tables
+    trigger_upsert = TriggerDagRunOperator(
+        task_id="trigger_upsert_dag",
+        trigger_dag_id="upsert_from_views_with_db_utils",
+        wait_for_completion=False,
+        reset_dag_run=True
+    )
+
+    result >> trigger_upsert
+
+
+# Instantiate DAG
+dag_instance = order_sales_resync()

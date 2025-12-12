@@ -1,8 +1,9 @@
 from datetime import datetime, timedelta
 from airflow.decorators import dag, task
+import sqlalchemy
 from livgolf.fever_client import FeverClient
-from livgolf.db_utils import bulk_insert_df,get_engine
-from livgolf.preprocess import flatten_sessions
+from livgolf.db_utils import bulk_insert_df, get_engine
+from livgolf.preprocess import flatten_sessions_with_days
 
 @dag(
     dag_id="order_sales_session_dag",
@@ -25,7 +26,7 @@ def order_sales_session():
         records, error = client.get_sessions()
         if error:
             raise ValueError(f"Failed to fetch session: {error}")
-        print(f"✅ Fetched {len(records)} session from Fever API.")
+        print(f"Fetched {len(records)} session from Fever API.")
         return records
 
     @task
@@ -34,26 +35,45 @@ def order_sales_session():
             print("No records found")
             return 0
 
-        # Flatten and load full-refresh to Postgres
-        df = flatten_sessions(records)
+        df = flatten_sessions_with_days(records)
         if df.empty:
             print("No session data found after flattening")
             return 0
 
-        # full refresh load
+        print(f"Flattened {len(df)} session records")
+        print(f"session_days populated: {df['session_days'].notna().sum()} / {len(df)}")
+
+        # Load to temp table
         bulk_insert_df(df, "order_sales_session_temp", if_exists="replace")
 
-        # rename temp to final (atomic swap)
-        # from livgolf.db_utils import get_engine
+        # UPSERT: preserves manual session_days fixes
         engine = get_engine()
         with engine.begin() as conn:
-            conn.execute("""
-                TRUNCATE TABLE fever_sessions;
-
+            conn.execute(sqlalchemy.text("""
                 INSERT INTO fever_sessions
-                SELECT * FROM order_sales_session_temp;
-            """)
-        print(f"Loaded {len(df)} session records (full refresh).")
+                SELECT * FROM order_sales_session_temp
+                ON CONFLICT (session_id)
+                DO UPDATE SET
+                    session_name = EXCLUDED.session_name,
+                    available_tickets = EXCLUDED.available_tickets,
+                    capacity = EXCLUDED.capacity,
+                    end_date_utc = EXCLUDED.end_date_utc,
+                    first_purchasable_date_utc = EXCLUDED.first_purchasable_date_utc,
+                    is_addon = EXCLUDED.is_addon,
+                    is_wait_list = EXCLUDED.is_wait_list,
+                    start_date_utc = EXCLUDED.start_date_utc,
+                    venue_city = EXCLUDED.venue_city,
+                    venue_country = EXCLUDED.venue_country,
+                    venue_name = EXCLUDED.venue_name,
+                    venue_timezone = EXCLUDED.venue_timezone,
+                    session_days = CASE
+                        WHEN fever_sessions.session_days IS NULL
+                             OR fever_sessions.session_days = 0
+                        THEN EXCLUDED.session_days
+                        ELSE fever_sessions.session_days
+                    END;
+            """))
+        print(f"Loaded {len(df)} session records.")
         return len(df)
 
     records = fetch_data()

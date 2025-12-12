@@ -1,22 +1,119 @@
-CREATE OR REPLACE VIEW vw_fever_tickets AS
-WITH ranked AS ( SELECT t.purchase_id, t.ticket_id, t.status, t.quantity, t.validated_quantity, t.unitary_price, t.surcharge, t.discount, 
-t.is_invite, t.created_date_utc, t.modified_date_utc, t.purchase_date_utc, t.redeemed_date_utc, t.cancellation_date_utc, t.cancellation_first_date_utc, 
-t.cancellation_type, t.last_transferred_date_utc, t.parent_ticket_id, t.rating_comment, t.rating_value, t.booking_questions, t.owner_id, t.owner_email, 
-t.owner_first_name, t.owner_last_name, t.owner_marketing_preference, t.owner_date_of_birth, t.owner_language, t.plan_codes, t.session_id, t.session_name, 
-t.session_start_date_utc, t.session_end_date_utc, t.session_available_tickets, t.session_capacity, t.session_first_purchasable_date_utc, t.session_is_addon, 
-t.session_is_wait_list, t.venue_name, t.venue_city, t.venue_country, t.venue_timezone, row_number() 
-OVER (PARTITION BY t.ticket_id ORDER BY t.modified_date_utc DESC) AS rn FROM fever_tickets_history t ) SELECT purchase_id, ticket_id, status,
-quantity, validated_quantity, unitary_price, surcharge, discount, is_invite, created_date_utc, modified_date_utc, purchase_date_utc, redeemed_date_utc, 
-cancellation_date_utc, cancellation_first_date_utc, cancellation_type, last_transferred_date_utc, parent_ticket_id, rating_comment, rating_value, booking_questions, 
-owner_id, owner_email, owner_first_name, owner_last_name, owner_marketing_preference, owner_date_of_birth, owner_language, plan_codes, session_id, session_name, 
-session_start_date_utc, session_end_date_utc, session_available_tickets, session_capacity, session_first_purchasable_date_utc, session_is_addon, session_is_wait_list, 
-venue_name, venue_city, venue_country, venue_timezone FROM ranked WHERE (rn = 1);
+CREATE OR REPLACE VIEW vw_fever_tickets AS WITH ranked AS (
+    SELECT t.purchase_id,
+      t.ticket_id,
+      t.status,
+      t.quantity,
+      t.validated_quantity,
+      t.unitary_price,
+      t.surcharge,
+      t.discount,
+      t.is_invite,
+      t.created_date_utc,
+      t.modified_date_utc,
+      t.purchase_date_utc,
+      t.redeemed_date_utc,
+      t.cancellation_date_utc,
+      t.cancellation_first_date_utc,
+      t.cancellation_type,
+      t.last_transferred_date_utc,
+      t.parent_ticket_id,
+      t.rating_comment,
+      t.rating_value,
+      t.booking_questions,
+      t.owner_id,
+      t.owner_email,
+      t.owner_first_name,
+      t.owner_last_name,
+      t.owner_marketing_preference,
+      t.owner_date_of_birth,
+      t.owner_language,
+      t.plan_codes,
+      t.session_id,
+      t.session_name,
+      t.session_start_date_utc,
+      t.session_end_date_utc,
+      t.session_available_tickets,
+      t.session_capacity,
+      t.session_first_purchasable_date_utc,
+      t.session_is_addon,
+      t.session_is_wait_list,
+      t.venue_name,
+      t.venue_city,
+      t.venue_country,
+      t.venue_timezone,
+      t.sync_date,
+      row_number() OVER (
+        PARTITION BY t.ticket_id
+        ORDER BY t.sync_date DESC
+      ) AS rn
+    FROM fever_tickets_history t
+  )
+SELECT purchase_id,
+  ticket_id,
+  status,
+  quantity,
+  validated_quantity,
+  unitary_price,
+  surcharge,
+  discount,
+  is_invite,
+  created_date_utc,
+  modified_date_utc,
+  purchase_date_utc,
+  redeemed_date_utc,
+  cancellation_date_utc,
+  cancellation_first_date_utc,
+  cancellation_type,
+  last_transferred_date_utc,
+  parent_ticket_id,
+  rating_comment,
+  rating_value,
+  booking_questions,
+  owner_id,
+  owner_email,
+  owner_first_name,
+  owner_last_name,
+  owner_marketing_preference,
+  owner_date_of_birth,
+  owner_language,
+  plan_codes,
+  session_id,
+  session_name,
+  session_start_date_utc,
+  session_end_date_utc,
+  session_available_tickets,
+  session_capacity,
+  session_first_purchasable_date_utc,
+  session_is_addon,
+  session_is_wait_list,
+  venue_name,
+  venue_city,
+  venue_country,
+  venue_timezone,
+  sync_date
+FROM ranked
+WHERE (rn = 1);
 
 
-CREATE OR REPLACE VIEW vw_fever_plans AS
-WITH ranked AS ( SELECT t.purchase_id, t.plan_id, t.plan_name, t.launch, t.taxonomies, t.gallery_urls, row_number() 
-OVER (PARTITION BY t.purchase_id, t.plan_id, t.plan_name) AS rn FROM fever_plans_history t ) SELECT purchase_id, plan_id, plan_name, launch, taxonomies, gallery_urls 
-FROM ranked WHERE (rn = 1);
+create or REPLACE view vw_fever_plans(purchase_id, plan_id, plan_name, launch, taxonomies, gallery_urls) as
+WITH ranked AS (SELECT t.purchase_id,
+                       t.plan_id,
+                       t.plan_name,
+                       t.launch,
+                       t.taxonomies,
+                       t.gallery_urls,
+                       t.sync_date,
+                       row_number() OVER (PARTITION BY t.purchase_id ORDER BY t.sync_date DESC) AS rn
+                FROM fever_plans_history t)
+SELECT purchase_id,
+       plan_id,
+       plan_name,
+       launch,
+       taxonomies,
+       gallery_urls,
+       sync_date
+FROM ranked
+WHERE rn = 1;
 
 CREATE OR REPLACE VIEW vw_fever_purchases AS
 WITH ranked AS (
@@ -53,27 +150,9 @@ WITH ranked AS (
         t.pl_quality,
         t.sync_date,
 
-        -- Add quality priority (higher means more important)
-        CASE
-            WHEN t.pl_quality = 'HIGH' THEN 3
-            WHEN t.pl_quality = 'MEDIUM' THEN 2
-            WHEN t.pl_quality = 'LOW' THEN 1
-            ELSE 0   -- covers NULL or unknown values
-        END AS quality_priority,
-
         ROW_NUMBER() OVER (
             PARTITION BY t.id
-            ORDER BY
-                -- First priority: quality
-                CASE
-                    WHEN t.pl_quality = 'HIGH' THEN 3
-                    WHEN t.pl_quality = 'MEDIUM' THEN 2
-                    WHEN t.pl_quality = 'LOW' THEN 1
-                    ELSE 0
-                END DESC,
-                -- Second priority: latest updated row among same quality
-                t.updated_date_utc DESC,
-                t.sync_date DESC
+            ORDER BY t.sync_date DESC
         ) AS rn
     FROM fever_purchases_history t
 )
@@ -112,7 +191,20 @@ SELECT
 FROM ranked
 WHERE rn = 1;
 
-CREATE OR REPLACE VIEW vw_fever_partners AS
-WITH ranked AS ( SELECT t.purchase_id, t.partner_id, t.partner_name, row_number() OVER (PARTITION BY t.purchase_id, t.partner_id, t.partner_name) AS rn 
-FROM fever_partners_history t ) SELECT purchase_id, partner_id, partner_name FROM ranked WHERE (rn = 1);
-
+CREATE OR REPLACE VIEW vw_fever_partners AS WITH ranked AS (
+    SELECT t.purchase_id,
+      t.partner_id,
+      t.partner_name,
+      t.sync_date,
+      row_number() OVER (
+        PARTITION BY t.purchase_id
+        ORDER BY t.sync_date DESC
+      ) AS rn
+    FROM fever_partners_history t
+  )
+SELECT purchase_id,
+  partner_id,
+  partner_name,
+  sync_date
+FROM ranked
+WHERE (rn = 1);

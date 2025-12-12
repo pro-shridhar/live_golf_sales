@@ -3,13 +3,14 @@ import os
 import time
 import requests
 from typing import Tuple, List, Dict
+from airflow.models import Variable
 
 class FeverClient:
     def __init__(self):
         self.auth_url = "https://data-reporting-api.prod.feverup.com/v1/auth/token"
         self.api_url = "https://data-reporting-api.prod.feverup.com/v1"
-        self.username = "username"
-        self.password = "password"
+        self.username = Variable.get("FEVER_USERNAME")
+        self.password = Variable.get("FEVER_PASSWORD")
 
         self.session = requests.Session()
         self.session.headers.update({"Accept": "application/json"})
@@ -73,7 +74,7 @@ class FeverClient:
 
         return all_records
     
-    def get_order_sales(self, date_from: str, date_to: str, date_field: str = "CREATED_DATE_UTC") -> Tuple[List[Dict], str]:
+    def get_order_sales(self, date_from: str = "2025-11-01 00:00", date_to: str = "2025-11-30 23:59", date_field: str = "CREATED_DATE_UTC") -> Tuple[List[Dict], str]:
         try:
             token = self._get_token()
             url = f"{self.api_url}/reports/order-sales/search"
@@ -215,6 +216,119 @@ class FeverClient:
                 raise ValueError(f"Pagination exceeded safe limit ({max_pages}).")
 
             return all_data, None
+
+        except Exception as e:
+            return [], str(e)
+
+    def get_partition_info(self, date_from: str, date_to: str, date_field: str = "CREATED_DATE_UTC") -> Tuple[List[Dict], str]:
+        """
+        Get partition metadata for order sales search.
+        This initiates the search and polls until partition info is ready.
+
+        Args:
+            date_from: Start date (e.g., "2025-01-17 00:00")
+            date_to: End date (e.g., "2025-01-17 23:59")
+            date_field: CREATED_DATE_UTC or UPDATED_DATE_UTC
+
+        Returns:
+            Tuple of (partition_list, error_message)
+            partition_list contains: [{"endpoint": "/12345?partition=0"}, ...]
+        """
+        try:
+            token = self._get_token()
+            url = f"{self.api_url}/reports/order-sales/search"
+            payload = {
+                "order_ids": [],
+                "plan_ids": [],
+                "date_field": date_field,
+                "date_from": date_from,
+                "date_to": date_to,
+            }
+            headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+
+            # Initiate search
+            r = self.session.post(url, json=payload, headers=headers, timeout=60)
+            if r.status_code != 202:
+                err = r.json().get("detail", r.text)
+                return [], f"API error: {err}"
+
+            search_id = r.json().get("search_id")
+            if not search_id:
+                return [], "No search_id returned from API"
+
+            # Poll until partition info is ready
+            headers_get = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+            included_fields = (
+                "&included_fields=booking_questions"
+                "&included_fields=gallery"
+                "&included_fields=owner"
+                "&included_fields=plan_codes"
+                "&included_fields=purchase_location_sources"
+                "&included_fields=session"
+                "&included_fields=taxonomies"
+                "&included_fields=utm"
+                "&included_fields=buyer"
+            )
+
+            poll_interval = 5
+            timeout_seconds = 300
+            start = time.time()
+
+            while True:
+                url_poll = f"{self.api_url}/reports/order-sales/search/{search_id}?page=0{included_fields}"
+                rr = self.session.get(url_poll, headers=headers_get, timeout=60)
+
+                if rr.status_code == 202:
+                    if time.time() - start > timeout_seconds:
+                        raise TimeoutError("Partition metadata polling timed out.")
+                    time.sleep(poll_interval)
+                    continue
+
+                rr.raise_for_status()
+                response_data = rr.json()
+                break
+
+            # Extract partition info
+            partition_info = response_data.get("partition_info", [])
+            return partition_info, None
+
+        except Exception as e:
+            return [], str(e)
+
+    def fetch_sales_search_partition(self, endpoint: str) -> Tuple[List[Dict], str]:
+        """
+        Fetch data from a specific partition endpoint.
+
+        Args:
+            endpoint: Partition endpoint path (e.g., "/12345?partition=0")
+
+        Returns:
+            Tuple of (records_list, error_message)
+        """
+        try:
+            token = self._get_token()
+            headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+
+            included_fields = (
+                "&included_fields=booking_questions"
+                "&included_fields=gallery"
+                "&included_fields=owner"
+                "&included_fields=plan_codes"
+                "&included_fields=purchase_location_sources"
+                "&included_fields=session"
+                "&included_fields=taxonomies"
+                "&included_fields=utm"
+                "&included_fields=buyer"
+            )
+
+            # Construct full URL
+            url = f"{self.api_url}/reports/order-sales/search{endpoint}{included_fields}"
+
+            r = self.session.get(url, headers=headers, timeout=60)
+            r.raise_for_status()
+
+            data = r.json().get("data", [])
+            return data, None
 
         except Exception as e:
             return [], str(e)

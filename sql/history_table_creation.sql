@@ -2,6 +2,7 @@ CREATE TABLE fever_partners_history (
     purchase_id   bigint,
     partner_id    bigint,
     partner_name  text
+    sync_date     timestamptz
 );
 
 
@@ -48,6 +49,7 @@ CREATE TABLE fever_tickets_history (
     venue_city                         text,
     venue_country                      text,
     venue_timezone                     text
+    sync_date                          timestamptz
 );
 
 
@@ -77,6 +79,7 @@ CREATE TABLE fever_purchases_history (
     utm_source                     text,
     utm_term                       text,
     utm_referring_domain           text
+    sync_date                          timestamptz
 );
 
 
@@ -87,5 +90,6 @@ CREATE TABLE fever_plans_history (
     launch      timestamp without time zone,
     taxonomies  text,
     gallery_urls text
+    sync_date    timestamptz
 );
 
