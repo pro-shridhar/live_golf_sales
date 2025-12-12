@@ -9,6 +9,19 @@ from airflow.models import Variable
 _connector = None
 
 # ============================================================================
+# LOCAL DEVELOPMENT CONFIGURATION
+# ============================================================================
+# Configure via Airflow Variables:
+#   USE_LOCAL_DB: "1" to use local PostgreSQL, "0" or unset for Cloud SQL
+#   LOCAL_DB_HOST (default: localhost)
+#   LOCAL_DB_PORT (default: 5432)
+#   LOCAL_DB_USER (default: postgres)
+#   LOCAL_DB_PASSWORD (default: postgres)
+#   LOCAL_DB_NAME (default: postgres)
+USE_LOCAL_DB = Variable.get("USE_LOCAL_DB", default_var="0") == "1"
+# ============================================================================
+
+# ============================================================================
 # TABLE CONFIGURATION - Switch between backup tables (testing) and production
 # ============================================================================
 # Controlled via Airflow Variable: TABLE_SUFFIX
@@ -28,9 +41,36 @@ HISTORY_TABLES = {
 
 def get_engine():
     """
-    Returns a SQLAlchemy engine that connects securely to Cloud SQL Postgres
-    using the Cloud SQL Python Connector with pg8000 driver.
+    Returns a SQLAlchemy engine that connects to either:
+    - Local PostgreSQL (when USE_LOCAL_DB Airflow Variable is set to "1")
+    - Cloud SQL Postgres using the Cloud SQL Python Connector (production)
+    
+    Local DB configuration via Airflow Variables:
+    - USE_LOCAL_DB: "1" to enable local DB
+    - LOCAL_DB_HOST, LOCAL_DB_PORT, LOCAL_DB_USER, LOCAL_DB_PASSWORD, LOCAL_DB_NAME
     """
+    if USE_LOCAL_DB:
+        # Local PostgreSQL connection - read from Airflow Variables
+        db_host = Variable.get("LOCAL_DB_HOST", default_var="localhost")
+        db_port = Variable.get("LOCAL_DB_PORT", default_var="5432")
+        db_user = Variable.get("LOCAL_DB_USER", default_var="postgres")
+        db_pass = Variable.get("LOCAL_DB_PASSWORD", default_var="postgres")
+        db_name = Variable.get("LOCAL_DB_NAME", default_var="postgres")
+        
+        # Use psycopg2 driver for local connections (more standard)
+        # Fallback to pg8000 if psycopg2 is not available
+        connection_string = f"postgresql://{db_user}:{db_pass}@{db_host}:{db_port}/{db_name}"
+        
+        try:
+            engine = sqlalchemy.create_engine(connection_string)
+        except Exception:
+            # Fallback to pg8000 if psycopg2 fails
+            connection_string = f"postgresql+pg8000://{db_user}:{db_pass}@{db_host}:{db_port}/{db_name}"
+            engine = sqlalchemy.create_engine(connection_string)
+        
+        return engine
+    
+    # Cloud SQL connection (production)
     global _connector
     if _connector is None:
         _connector = Connector()
