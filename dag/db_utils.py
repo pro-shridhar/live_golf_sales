@@ -305,6 +305,38 @@ def get_latest_plans_by_ids(purchase_ids: List[int]) -> pd.DataFrame:
     return df
 
 
+def _format_log_value(value):
+    """
+    Format a value for logging, showing only first char, last char, and length.
+    This avoids logging sensitive/verbose data while still providing useful debugging info.
+    
+    Args:
+        value: The value to format (can be any type)
+    
+    Returns:
+        Formatted string showing first char, last char, and length
+    """
+    if value is None:
+        return 'None'
+    
+    # Convert to string
+    str_value = str(value)
+    length = len(str_value)
+    
+    # Handle empty string
+    if length == 0:
+        return "'' (len=0)"
+    
+    # Handle single character
+    if length == 1:
+        return f"'{str_value}' (len=1)"
+    
+    # For multiple characters, show first char, last char, and length
+    first_char = str_value[0]
+    last_char = str_value[-1]
+    return f"'{first_char}...{last_char}' (len={length})"
+
+
 def compare_and_filter_diffs(
     api_df: pd.DataFrame,
     db_df: pd.DataFrame,
@@ -473,7 +505,13 @@ def compare_and_filter_diffs(
                         # Get purchase ID for reference
                         purchase_id = merged[pk].iloc[idx] if idx < len(merged) else 'N/A'
                         
-                        logging.info(f"        ID={purchase_id}: API='{api_val_normalized}' ({api_type}: {api_val_original}) vs DB='{db_val_normalized}' ({db_type}: {db_val_original})")
+                        # Format values to avoid logging sensitive/verbose data
+                        api_norm_formatted = _format_log_value(api_val_normalized)
+                        db_norm_formatted = _format_log_value(db_val_normalized)
+                        api_orig_formatted = _format_log_value(api_val_original)
+                        db_orig_formatted = _format_log_value(db_val_original)
+                        
+                        logging.info(f"        ID={purchase_id}: API='{api_norm_formatted}' ({api_type}: {api_orig_formatted}) vs DB='{db_norm_formatted}' ({db_type}: {db_orig_formatted})")
         else:
             skipped_cols.append(col)
 
