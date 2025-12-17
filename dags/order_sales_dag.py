@@ -6,7 +6,9 @@ from livgolf.fever_client import FeverClient
 from livgolf.preprocess import flatten_records
 from livgolf.db_utils import get_last_run, upsert_last_run, bulk_insert_df
 import os
+from dateutil.parser import parse
 import pytz
+from livgolf.dag_utils import get_schedule_interval
 
 JOB_NAME = "order_sales_fetch"
 
@@ -21,7 +23,7 @@ default_args = {
 @dag(
     dag_id="order_sales_daily",
     default_args=default_args,
-    schedule=timedelta(minutes=15),
+    schedule=get_schedule_interval(timedelta(minutes=15)),
     start_date=datetime(2025, 1, 1),
     catchup=False,
     tags=["fever-api", "etl"],
@@ -33,7 +35,7 @@ def order_sales_pipeline():
         last = get_last_run(JOB_NAME)
         return last
 
-    @task(execution_timeout=timedelta(minutes=30))
+    @task(execution_timeout=timedelta(minutes=60))
     def fetch_from_api(last_timestamp: str):
         import json
 
@@ -41,7 +43,7 @@ def order_sales_pipeline():
         end_date_dt = datetime.now(pytz.UTC)
         end_date = end_date_dt.strftime("%Y-%m-%d %H:%M")
 
-        last_timestamp_dt = datetime.strptime(last_timestamp, "%Y-%m-%d %H:%M") - timedelta(minutes=120)
+        last_timestamp_dt = parse(last_timestamp) - timedelta(minutes=120)
         last_timestamp = last_timestamp_dt.strftime("%Y-%m-%d %H:%M")
 
         print(f"Start Date (last_timestamp): {last_timestamp}")
@@ -87,6 +89,19 @@ def order_sales_pipeline():
         print(f"Partners:  {len(partners_df)}")
         print(f"Plans:     {len(plans_df)}")
         print(f"Tickets:   {len(tickets_df)}")
+
+        def convert_complex_to_json(val):
+            if isinstance(val, (dict, list)):
+                try:
+                    return json.dumps(val)
+                except Exception:
+                    return str(val)
+            return val
+
+        # Convert for purchases_df (and optionally others)
+        for df in [purchases_df, partners_df, plans_df, tickets_df]:
+            for col in df.columns:
+                df[col] = df[col].apply(convert_complex_to_json)
 
         inserted_total = 0
         if not purchases_df.empty:

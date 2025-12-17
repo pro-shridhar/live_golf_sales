@@ -5,11 +5,12 @@ from livgolf.preprocess import flatten_plans
 from livgolf import db_utils
 import pandas as pd
 import logging
+from livgolf.dag_utils import get_schedule_interval
 
 
 @dag(
     dag_id="fever_plan_dag",
-    schedule_interval="@hourly",  # ⏰ runs every hour
+    schedule_interval=get_schedule_interval("@hourly"),  # ⏰ runs every hour
     start_date=datetime(2025, 1, 1),
     catchup=False,
     max_active_runs=1,

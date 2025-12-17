@@ -4,10 +4,11 @@ import sqlalchemy
 from livgolf.fever_client import FeverClient
 from livgolf.db_utils import bulk_insert_df, get_engine
 from livgolf.preprocess import flatten_sessions_with_days
+from livgolf.dag_utils import get_schedule_interval
 
 @dag(
     dag_id="order_sales_session_dag",
-    schedule_interval="@hourly",  # runs every hour
+    schedule_interval=get_schedule_interval("@hourly"),  # runs every hour
     start_date=datetime(2024, 1, 1),
     catchup=False,
     default_args={"retries": 1, "retry_delay": timedelta(minutes=5)},

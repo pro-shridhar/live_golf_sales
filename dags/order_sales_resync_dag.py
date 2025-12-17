@@ -23,6 +23,7 @@ from livgolf.db_utils import (
     compare_and_filter_diffs,
     get_last_run
 )
+from livgolf.dag_utils import get_schedule_interval
 
 # Configuration
 DATE_FIELD = "CREATED_DATE_UTC"  # or "UPDATED_DATE_UTC"
@@ -30,7 +31,7 @@ DATE_FIELD = "CREATED_DATE_UTC"  # or "UPDATED_DATE_UTC"
 
 @dag(
     dag_id="order_sales_resync_dag",
-    schedule="@hourly",  # Run every hour
+    schedule=get_schedule_interval("@hourly"),  # Run every hour
     start_date=datetime(2025, 1, 1),
     catchup=False,
     tags=["fever-api", "resync", "incremental"],
@@ -40,8 +41,8 @@ DATE_FIELD = "CREATED_DATE_UTC"  # or "UPDATED_DATE_UTC"
         "retry_delay": timedelta(minutes=5),
     },
     params={
-        "date_from": None,  # Override with custom date (YYYY-MM-DD HH:MM format)
-        "date_to": None,    # Override with custom date (YYYY-MM-DD HH:MM format)
+        "date_from": "",  # Override with custom date (YYYY-MM-DD HH:MM format)
+        "date_to": "",    # Override with custom date (YYYY-MM-DD HH:MM format)
         "date_field": DATE_FIELD,  # CREATED_DATE_UTC or UPDATED_DATE_UTC
     }
 )

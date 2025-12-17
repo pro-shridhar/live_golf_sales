@@ -3,9 +3,12 @@ import sqlalchemy
 from airflow import DAG
 from airflow.operators.dummy import DummyOperator
 from airflow.operators.python import PythonOperator, BranchPythonOperator
-from google.cloud.sql.connector import Connector
+from airflow.models import Variable
+from livgolf.db_utils import get_engine
+
 import smtplib
 from email.message import EmailMessage
+from livgolf.dag_utils import get_schedule_interval
 
 JOB_NAME = "plan_missing_alert"
 
@@ -32,30 +35,6 @@ default_args = {
     "retries": 1,
     "retry_delay": timedelta(minutes=5),
 }
-
-_connector = None
-
-def get_engine():
-    global _connector
-    if _connector is None:
-        _connector = Connector()
-
-    instance_connection_name = f"{PROJECT_ID}:{REGION}:{INSTANCE}"
-
-    def getconn():
-        return _connector.connect(
-            instance_connection_name,
-            "pg8000",
-            user=DB_USER,
-            password=DB_PASS,
-            db=DB_NAME,
-        )
-
-    engine = sqlalchemy.create_engine(
-        "postgresql+pg8000://",
-        creator=getconn,
-    )
-    return engine
 
 def check_new_plans(**kwargs):
     engine = get_engine()
@@ -120,7 +99,7 @@ with DAG(
     dag_id="plan_missing_alert_hourly",
     default_args=default_args,
     description="Every hour: alert if plans_v1 contains plans not present in event_plans",
-    schedule_interval="@hourly",
+    schedule_interval=get_schedule_interval("@hourly"),
     start_date=datetime(2025, 1, 1),
     catchup=False,
     tags=["alerts", "etl"],

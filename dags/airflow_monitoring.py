@@ -2,6 +2,7 @@
 import datetime
 
 from airflow import DAG
+from livgolf.dag_utils import get_schedule_interval
 
 # pylint: disable=g-import-not-at-top
 try:
@@ -20,7 +21,7 @@ dag = DAG(
     'airflow_monitoring',
     default_args=default_args,
     description='liveness monitoring dag',
-    schedule='*/10 * * * *',
+    schedule=get_schedule_interval('*/10 * * * *'),
     max_active_runs=2,
     catchup=False,
     dagrun_timeout=datetime.timedelta(minutes=10),

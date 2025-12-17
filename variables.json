@@ -1,0 +1,12 @@
+{
+  "FEVER_PASSWORD": "",
+  "FEVER_USERNAME": "",
+  "LOCAL_DB_HOST": "airflow-postgres",
+  "LOCAL_DB_NAME": "postgres",
+  "LOCAL_DB_PASSWORD": "postgres",
+  "LOCAL_DB_PORT": "5432",
+  "LOCAL_DB_USER": "postgres",
+  "USE_LOCAL_DB": "1",
+  "MANUAL_RUN": "1"
+
+}
