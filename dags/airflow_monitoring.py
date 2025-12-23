@@ -2,7 +2,7 @@
 import datetime
 
 from airflow import DAG
-from livgolf.dag_utils import get_schedule_interval
+from include.utils.dag_utils import get_schedule_interval
 
 # pylint: disable=g-import-not-at-top
 try:

@@ -2,13 +2,13 @@
 from datetime import datetime, timedelta
 from airflow.decorators import dag, task
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
-from livgolf.fever_client import FeverClient
-from livgolf.preprocess import flatten_records
-from livgolf.db_utils import get_last_run, upsert_last_run, bulk_insert_df
+from include.integrations.fever_client import FeverClient
+from include.transformations.preprocess import flatten_records
+from include.utils.db_utils import get_last_run, upsert_last_run, bulk_insert_df
 import os
 from dateutil.parser import parse
 import pytz
-from livgolf.dag_utils import get_schedule_interval
+from include.utils.dag_utils import get_schedule_interval
 
 JOB_NAME = "order_sales_fetch"
 
@@ -32,33 +32,50 @@ def order_sales_pipeline():
     
     @task()
     def read_watermark():
-        last = get_last_run(JOB_NAME)
+        fallback_dt = datetime.now(pytz.UTC) - timedelta(minutes=15)
+        fallback_str = fallback_dt.strftime("%Y-%m-%d %H:%M:%S%z")
+
+        last = get_last_run(JOB_NAME, fallback=fallback_str)
+
+        if not last or last.strip() == "":
+            return fallback_str
+
         return last
 
     @task(execution_timeout=timedelta(minutes=60))
     def fetch_from_api(last_timestamp: str):
         import json
+        
+        last_timestamp_dt = parse(last_timestamp)
+        # FIX: make it timezone-aware
+        if last_timestamp_dt.tzinfo is None:
+            last_timestamp_dt = last_timestamp_dt.replace(tzinfo=pytz.UTC)
+        start_date_dt = last_timestamp_dt + timedelta(minutes=1)
+        end_date_dt = datetime.now(pytz.UTC) - timedelta(minutes=1)
 
-        # fetch up to 60 mins ago to avoid partial last-minute data
-        end_date_dt = datetime.now(pytz.UTC)
+        # Fix if start_date is greater than end_date
+        if start_date_dt > end_date_dt:
+            start_date_dt = end_date_dt - timedelta(minutes=1)
+
+        
+        start_date = start_date_dt.strftime("%Y-%m-%d %H:%M")
         end_date = end_date_dt.strftime("%Y-%m-%d %H:%M")
 
-        last_timestamp_dt = parse(last_timestamp) - timedelta(minutes=120)
-        last_timestamp = last_timestamp_dt.strftime("%Y-%m-%d %H:%M")
 
-        print(f"Start Date (last_timestamp): {last_timestamp}")
-        print(f"End Date: {end_date}")
+        print(f"Start Date (watermark + 1 min or fallback): {start_date}")
+        print(f"End Date (current time - 1 min): {end_date}")
+
 
         client = FeverClient()
         # fetch both created and updated records
-        records_created, err_created = client.get_order_sales(last_timestamp, end_date, date_field="CREATED_DATE_UTC")
-        records_updated, err_updated = client.get_order_sales(last_timestamp, end_date, date_field="UPDATED_DATE_UTC")
+        # records_created, err_created = client.get_order_sales(last_timestamp, end_date, date_field="CREATED_DATE_UTC")
+        records_updated, err_updated = client.get_order_sales(start_date, end_date, date_field="UPDATED_DATE_UTC")
 
-        if err_created or err_updated:
-            raise Exception(f"API fetch error: created={err_created}, updated={err_updated}")
+        if err_updated:
+            raise Exception(f"API fetch error: updated={err_updated}")
 
-        # merge both lists
-        records = records_created + records_updated
+        # lists records
+        records = records_updated
         print(f"Number of records fetched: {len(records)}")
         
         # save temp file

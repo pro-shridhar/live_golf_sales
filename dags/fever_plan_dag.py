@@ -1,11 +1,11 @@
 from datetime import datetime, timedelta, timezone
 from airflow.decorators import dag, task
-from livgolf.fever_client import FeverClient
-from livgolf.preprocess import flatten_plans
-from livgolf import db_utils
+from include.integrations.fever_client import FeverClient
+from include.transformations.preprocess import flatten_plans
+from include.utils import db_utils
 import pandas as pd
 import logging
-from livgolf.dag_utils import get_schedule_interval
+from include.utils.dag_utils import get_schedule_interval
 
 
 @dag(

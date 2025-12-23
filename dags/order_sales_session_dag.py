@@ -1,10 +1,10 @@
 from datetime import datetime, timedelta
 from airflow.decorators import dag, task
 import sqlalchemy
-from livgolf.fever_client import FeverClient
-from livgolf.db_utils import bulk_insert_df, get_engine
-from livgolf.preprocess import flatten_sessions_with_days
-from livgolf.dag_utils import get_schedule_interval
+from include.integrations.fever_client import FeverClient
+from include.utils.db_utils import bulk_insert_df, get_engine
+from include.transformations.preprocess import flatten_sessions_with_days
+from include.utils.dag_utils import get_schedule_interval
 
 @dag(
     dag_id="order_sales_session_dag",

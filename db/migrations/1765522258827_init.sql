@@ -7,11 +7,11 @@ create table IF NOT EXISTS public.etl_config_v3
     updated_at           timestamp with time zone default now()
 );
 
-create index IF NOT EXISTS idx_event_plans_plan_id
-    on public.event_plans (plan_id);
-
-create index IF NOT EXISTS idx_event_plans_event_id
-    on public.event_plans (event_id);
+create table IF NOT EXISTS public.exchange_rate
+(
+    currency varchar(32),
+    rate     numeric(7, 2)
+);
 
 create table IF NOT EXISTS public.events
 (
@@ -32,6 +32,12 @@ create table IF NOT EXISTS public.event_plans
     event_id           integer,
     ticket_category_id integer
 );
+
+create index IF NOT EXISTS idx_event_plans_plan_id
+    on public.event_plans (plan_id);
+
+create index IF NOT EXISTS idx_event_plans_event_id
+    on public.event_plans (event_id);
 
 create table IF NOT EXISTS public.ticket_category
 (

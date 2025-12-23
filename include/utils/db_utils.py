@@ -1,4 +1,5 @@
 import os
+import json
 import pandas as pd
 import sqlalchemy
 from typing import List
@@ -38,6 +39,86 @@ HISTORY_TABLES = {
 }
 # ============================================================================
 
+# ============================================================================
+# SQL QUERY PRINTING CONFIGURATION
+# ============================================================================
+# Controlled via Airflow Variable: PRINT_SQL_QUERIES
+# Set to "1" to enable printing of all SQL queries executed
+# Set to "0" or unset to disable (default)
+PRINT_SQL_QUERIES = Variable.get("PRINT_SQL_QUERIES", default_var="0") == "1"
+# ============================================================================
+
+def convert_json_safe(x):
+    """Ensure the value is a JSON string, converting if necessary"""
+    # Check None first (before pd.isna to avoid array boolean error)
+    if x is None:
+        return None
+    # For scalar values, check if NA
+    if not isinstance(x, (dict, list, str)) and pd.isna(x):
+        return None
+    # If already a string, check if it's valid JSON
+    if isinstance(x, str):
+        try:
+            # Validate it's valid JSON
+            json.loads(x)
+            return x
+        except (json.JSONDecodeError, TypeError):
+            # Not valid JSON string, might be corrupted
+            return None
+    # If it's a dict, list, or other Python object, convert to JSON
+    if isinstance(x, (dict, list)):
+        try:
+            return json.dumps(x)
+        except (TypeError, ValueError):
+            return None
+    # For other types, return None
+    return None
+    
+def _setup_sql_printer(engine):
+    """
+    Sets up SQLAlchemy event listener to print SQL queries before execution.
+    This is called automatically when PRINT_SQL_QUERIES is enabled.
+    """
+    def sql_printer(conn, cursor, statement, parameters, context, executemany):
+        """Event listener to print SQL queries before execution"""
+        # Format the query with parameters if available
+        if parameters:
+            # For executemany (multi-insert with method="multi"), parameters is a list
+            if executemany and isinstance(parameters, list) and len(parameters) > 0:
+                print(f"\n{'='*80}")
+                print(f"SQL Query (chunk with {len(parameters)} rows):")
+                print(f"{'='*80}")
+                print(statement)
+                if len(parameters) <= 3:
+                    print(f"\nParameters ({len(parameters)} sets):")
+                    for i, params in enumerate(parameters, 1):
+                        print(f"  Set {i}: {params}")
+                else:
+                    print(f"\nParameters: {len(parameters)} parameter sets (showing first 3)")
+                    for i, params in enumerate(parameters[:3], 1):
+                        print(f"  Set {i}: {params}")
+                    print(f"  ... and {len(parameters) - 3} more")
+                print(f"{'='*80}\n")
+            else:
+                # Single execution
+                print(f"\n{'='*80}")
+                print(f"SQL Query:")
+                print(f"{'='*80}")
+                print(statement)
+                if parameters:
+                    print(f"\nParameters: {parameters}")
+                print(f"{'='*80}\n")
+        else:
+            print(f"\n{'='*80}")
+            print(f"SQL Query:")
+            print(f"{'='*80}")
+            print(statement)
+            print(f"{'='*80}\n")
+        return statement, parameters
+    
+    # Register the event listener
+    sqlalchemy.event.listen(engine, "before_cursor_execute", sql_printer, retval=True)
+
 
 def get_engine():
     """
@@ -67,6 +148,10 @@ def get_engine():
             # Fallback to pg8000 if psycopg2 fails
             connection_string = f"postgresql+pg8000://{db_user}:{db_pass}@{db_host}:{db_port}/{db_name}"
             engine = sqlalchemy.create_engine(connection_string)
+        
+        # Set up SQL query printing if enabled
+        if PRINT_SQL_QUERIES:
+            _setup_sql_printer(engine)
         
         return engine
     
@@ -98,6 +183,11 @@ def get_engine():
         "postgresql+pg8000://",
         creator=getconn,
     )
+    
+    # Set up SQL query printing if enabled
+    if PRINT_SQL_QUERIES:
+        _setup_sql_printer(engine)
+    
     return engine
     
 
@@ -164,9 +254,16 @@ def bulk_insert_df(df, table_name: str, if_exists: str = "append"):
     # Use mapped table name if it exists, otherwise use original
     actual_table_name = table_mapping.get(table_name, table_name)
 
+    # Final safety check: Ensure JSON fields are JSON strings before insertion
+    # This is a last resort safeguard in case data wasn't converted earlier
+    json_fields = ['purchase_location_sources', 'gallery_urls', 'taxonomies']
+    df = df.copy()  # Work on a copy to avoid modifying the original
+    
+    for field in json_fields:
+        if field in df.columns:
+            df[field] = df[field].apply(convert_json_safe)
+
     engine = get_engine()
-    # df.to_sql(table_name, engine, if_exists=if_exists, index=False, method="multi", chunksize=500)
-    # return len(df)
     try:
         with engine.begin() as conn:  # ensures commit/rollback
             df.to_sql(actual_table_name, conn, if_exists=if_exists, index=False, method="multi", chunksize=500)
@@ -582,6 +679,13 @@ def compare_and_filter_diffs(
     # Rename API columns back to original names
     rename_map = {col: col.replace('_api', '') for col in result_merged.columns if col.endswith('_api')}
     result_merged = result_merged.rename(columns=rename_map)
+
+    # Convert JSON fields to JSON strings in the final result
+    # This ensures they're in the correct format before returning
+    json_fields = ['purchase_location_sources']
+    for field in json_fields:
+        if field in result_merged.columns:
+            result_merged[field] = result_merged[field].apply(convert_json_safe)
 
     # Return only original API columns in the same order
     final_cols = [col for col in api_df.columns if col in result_merged.columns]

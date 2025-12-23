@@ -11,10 +11,9 @@ from datetime import datetime, timedelta, timezone
 from airflow.decorators import dag, task
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
 import logging
-
-from livgolf.fever_client import FeverClient
-from livgolf.preprocess import flatten_records
-from livgolf.db_utils import (
+from include.integrations.fever_client import FeverClient
+from include.transformations.preprocess import flatten_records
+from include.utils.db_utils import (
     bulk_insert_df,
     get_latest_purchases_by_ids,
     get_latest_tickets_by_ids,
@@ -23,10 +22,10 @@ from livgolf.db_utils import (
     compare_and_filter_diffs,
     get_last_run
 )
-from livgolf.dag_utils import get_schedule_interval
+from include.utils.dag_utils import get_schedule_interval
 
 # Configuration
-DATE_FIELD = "CREATED_DATE_UTC"  # or "UPDATED_DATE_UTC"
+DATE_FIELD = "UPDATED_DATE_UTC"  # or "UPDATED_DATE_UTC"
 
 
 @dag(

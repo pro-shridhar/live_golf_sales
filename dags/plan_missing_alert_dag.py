@@ -4,11 +4,11 @@ from airflow import DAG
 from airflow.operators.dummy import DummyOperator
 from airflow.operators.python import PythonOperator, BranchPythonOperator
 from airflow.models import Variable
-from livgolf.db_utils import get_engine
+from include.utils.db_utils import get_engine
 
 import smtplib
 from email.message import EmailMessage
-from livgolf.dag_utils import get_schedule_interval
+from include.utils.dag_utils import get_schedule_interval
 
 JOB_NAME = "plan_missing_alert"
 
