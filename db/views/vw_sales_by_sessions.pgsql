@@ -1,17 +1,4 @@
-create or replace view public.vw_sales_by_sessions (
-  event_id,
-  event_name,
-  category_id,
-  category,
-  session_name,
-  is_addon,
-  tickets_sold,
-  is_invite,
-  total_gross_revenue,
-  total_gross_revenue_usd,
-  surcharge,
-  discount
-) as
+create or replace view public.vw_sales_by_sessions as
 SELECT e.event_id,
   e.event_name,
   tc.category_id,
@@ -31,7 +18,32 @@ SELECT e.event_id,
     ft.unitary_price * ft.quantity::double precision * er.rate::double precision
   ) AS total_gross_revenue_usd,
   sum(ft.surcharge) AS surcharge,
-  sum(ft.discount) AS discount
+  sum(ft.discount) AS discount,
+  sum(ft.discount * er.rate::double precision) AS discount_usd,
+  sum(ft.unitary_price * ft.quantity::double precision) - sum(ft.discount) AS total_revenue,
+  sum(ft.unitary_price * ft.quantity::double precision * er.rate::double precision) - sum(ft.discount * er.rate::double precision) AS total_revenue_usd,
+  CASE
+    WHEN SUM(s.session_days * ft.quantity) > 0 THEN
+      (sum(ft.unitary_price * ft.quantity::double precision) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
+    ELSE 0
+  END AS avg_gross_ticket_sale_price,
+  CASE
+    WHEN SUM(s.session_days * ft.quantity) > 0 THEN
+      (sum(ft.unitary_price * ft.quantity::double precision * er.rate::double precision) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
+    ELSE 0
+  END AS avg_gross_ticket_sale_price_usd,
+  CASE
+    WHEN SUM(s.session_days * ft.quantity) > 0 THEN
+      ((sum(ft.unitary_price * ft.quantity::double precision) - sum(ft.discount)) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
+    ELSE 0
+  END AS avg_ticket_sale_price,
+  CASE
+    WHEN SUM(s.session_days * ft.quantity) > 0 THEN
+      ((sum(ft.unitary_price * ft.quantity::double precision * er.rate::double precision) - sum(ft.discount * er.rate::double precision)) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
+    ELSE 0
+  END AS avg_ticket_sale_price_usd,
+  fp.currency AS currency,
+  er.rate AS currency_rate
 FROM fever_sessions s
   JOIN fever_tickets ft ON ft.session_id = s.session_id
   JOIN fever_plans p ON ft.purchase_id = p.purchase_id
@@ -50,4 +62,6 @@ GROUP BY
   tc.category_id,
   tc.category,
   s.is_addon,
-  ft.is_invite;
+  ft.is_invite,
+  fp.currency,
+  er.rate;

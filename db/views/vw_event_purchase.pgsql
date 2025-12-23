@@ -2,6 +2,7 @@ create or replace view public.vw_event_purchase as
 SELECT e.event_id,
   e.event_name,
   e.currency,
+  er.rate AS currency_rate,
   ep.plan_id,
   ep.plan_name,
   ep.ticket_category_id,
@@ -22,6 +23,7 @@ SELECT e.event_id,
   (
     t.unitary_price * t.quantity::double precision + t.surcharge
   ) / er.rate::double precision AS order_revenue_usd,
+  t.discount / er.rate::double precision AS discount_usd,
   t.session_name,
   t.session_end_date_utc,
   t.session_start_date_utc,

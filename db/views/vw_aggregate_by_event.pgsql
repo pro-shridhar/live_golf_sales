@@ -26,7 +26,27 @@ SELECT ga.event_id,
     ga.total_revenue_usd + pr.total_revenue_usd AS total_revenue_usd,
     ga.total_revenue + pr.total_revenue AS total_revenue,
     ga.lrp_revenue + pr.lrp_revenue AS total_lrp,
-    (ga.total_revenue_usd + pr.total_revenue_usd) / (ga.lrp_revenue + pr.lrp_revenue) * 100::numeric AS total_lrp_percentage
+    (ga.total_revenue_usd + pr.total_revenue_usd) / (ga.lrp_revenue + pr.lrp_revenue) * 100::numeric AS total_lrp_percentage,
+    CASE
+        WHEN (ga.ticket_sold_count + pr.ticket_sold_count) > 0 THEN
+            ((ga.total_revenue + pr.total_revenue) / (ga.ticket_sold_count + pr.ticket_sold_count)::numeric)::numeric(18, 2)
+        ELSE 0
+    END AS avg_gross_ticket_sale_price,
+    CASE
+        WHEN (ga.ticket_sold_count + pr.ticket_sold_count) > 0 THEN
+            ((ga.total_revenue_usd + pr.total_revenue_usd) / (ga.ticket_sold_count + pr.ticket_sold_count)::numeric)::numeric(18, 2)
+        ELSE 0
+    END AS avg_gross_ticket_sale_price_usd,
+    CASE
+        WHEN (ga.ticket_sold_count + pr.ticket_sold_count) > 0 THEN
+            (((ga.total_revenue + pr.total_revenue) - COALESCE(ga.total_discount, 0) - COALESCE(pr.total_discount, 0)) / (ga.ticket_sold_count + pr.ticket_sold_count)::numeric)::numeric(18, 2)
+        ELSE 0
+    END AS avg_ticket_sale_price,
+    CASE
+        WHEN (ga.ticket_sold_count + pr.ticket_sold_count) > 0 THEN
+            (((ga.total_revenue_usd + pr.total_revenue_usd) - COALESCE(ga.total_discount_usd, 0) - COALESCE(pr.total_discount_usd, 0)) / (ga.ticket_sold_count + pr.ticket_sold_count)::numeric)::numeric(18, 2)
+        ELSE 0
+    END AS avg_ticket_sale_price_usd
 FROM vw_aggregate_by_plan_type ga
     JOIN vw_aggregate_by_plan_type pr ON ga.event_id = pr.event_id
     AND ga.category_id = 1
