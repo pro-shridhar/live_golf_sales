@@ -3,6 +3,7 @@ SELECT e.event_id,
   e.event_name,
   tc.category_id,
   tc.category,
+  s.session_id,
   s.session_name,
   CASE
     WHEN s.is_addon = true THEN 1
@@ -15,13 +16,13 @@ SELECT e.event_id,
   END AS is_invite,
   sum(ft.unitary_price * ft.quantity::double precision) AS total_gross_revenue,
   sum(
-    ft.unitary_price * ft.quantity::double precision * er.rate::double precision
+    (ft.unitary_price * ft.quantity::double precision) / er.rate::double precision
   ) AS total_gross_revenue_usd,
   sum(ft.surcharge) AS surcharge,
   sum(ft.discount) AS discount,
-  sum(ft.discount * er.rate::double precision) AS discount_usd,
+  sum(ft.discount / er.rate::double precision) AS discount_usd,
   sum(ft.unitary_price * ft.quantity::double precision) - sum(ft.discount) AS total_revenue,
-  sum(ft.unitary_price * ft.quantity::double precision * er.rate::double precision) - sum(ft.discount * er.rate::double precision) AS total_revenue_usd,
+  sum((ft.unitary_price * ft.quantity::double precision) / er.rate::double precision) - sum(ft.discount / er.rate::double precision) AS total_revenue_usd,
   CASE
     WHEN SUM(s.session_days * ft.quantity) > 0 THEN
       (sum(ft.unitary_price * ft.quantity::double precision) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
@@ -39,7 +40,7 @@ SELECT e.event_id,
   END AS avg_ticket_sale_price,
   CASE
     WHEN SUM(s.session_days * ft.quantity) > 0 THEN
-      ((sum(ft.unitary_price * ft.quantity::double precision * er.rate::double precision) - sum(ft.discount * er.rate::double precision)) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
+      ((sum((ft.unitary_price * ft.quantity::double precision) / er.rate::double precision) - sum(ft.discount * er.rate::double precision)) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
     ELSE 0
   END AS avg_ticket_sale_price_usd,
   fp.currency AS currency,
@@ -55,9 +56,11 @@ FROM fever_sessions s
 WHERE ft.status <> 'CANCELLED'::text
   AND s.is_wait_list = FALSE
   AND ep.ticket_category_id IS NOT NULL
-GROUP BY 
+AND e.event_id = 11
+GROUP BY
   e.event_id,
   e.event_name,
+  s.session_id,
   s.session_name,
   tc.category_id,
   tc.category,
