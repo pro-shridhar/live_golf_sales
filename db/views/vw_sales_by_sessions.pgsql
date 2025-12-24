@@ -30,7 +30,7 @@ SELECT e.event_id,
   END AS avg_gross_ticket_sale_price,
   CASE
     WHEN SUM(s.session_days * ft.quantity) > 0 THEN
-      (sum(ft.unitary_price * ft.quantity::double precision * er.rate::double precision) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
+      (sum((ft.unitary_price * ft.quantity::double precision) / er.rate::double precision) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
     ELSE 0
   END AS avg_gross_ticket_sale_price_usd,
   CASE
@@ -40,7 +40,7 @@ SELECT e.event_id,
   END AS avg_ticket_sale_price,
   CASE
     WHEN SUM(s.session_days * ft.quantity) > 0 THEN
-      ((sum((ft.unitary_price * ft.quantity::double precision) / er.rate::double precision) - sum(ft.discount * er.rate::double precision)) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
+      ((sum((ft.unitary_price * ft.quantity::double precision) / er.rate::double precision) - sum(ft.discount / er.rate::double precision)) / SUM(s.session_days * ft.quantity)::double precision)::numeric(18, 2)
     ELSE 0
   END AS avg_ticket_sale_price_usd,
   fp.currency AS currency,

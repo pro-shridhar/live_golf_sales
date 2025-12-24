@@ -27,7 +27,7 @@ SELECT e.event_id,
        COALESCE(plo.city, fp.pl_city_name) AS pl_city,
        sum(s.session_days * ft.quantity) AS tickets_sold,
        sum(ft.unitary_price * ft.quantity)                             AS total_gross_revenue,
-       sum(ft.unitary_price * ft.quantity * er.rate) AS total_gross_revenue_usd,
+       sum((ft.unitary_price * ft.quantity) / er.rate) AS total_gross_revenue_usd,
        sum(ft.surcharge)                                                                 AS surcharge,
        sum(ft.discount)                                                                  AS discount,
        count(DISTINCT fp.id)                                                                 AS purchase_count
