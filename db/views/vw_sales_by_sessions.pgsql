@@ -56,7 +56,6 @@ FROM fever_sessions s
 WHERE ft.status <> 'CANCELLED'::text
   AND s.is_wait_list = FALSE
   AND ep.ticket_category_id IS NOT NULL
-AND e.event_id = 11
 GROUP BY
   e.event_id,
   e.event_name,
