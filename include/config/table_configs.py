@@ -34,8 +34,9 @@ tables_config = {
             "buyer_id","buyer_email","buyer_first_name","buyer_last_name","buyer_date_of_birth","buyer_language","buyer_marketing_preference",
             "utm_campaign","utm_content","utm_medium","utm_source","utm_term","utm_referring_domain",
             # -------- NEW FIELDS from flattened purchase_location_sources --------
-            "pl_city_name", "pl_country_code", "pl_region_code", "pl_postal_code","pl_quality",
-            "sync_date"
+            "pl_city_name", "pl_country_code", "pl_region_code", "pl_postal_code","pl_quality","pl_geoname_id","sync_date"
+
+            
         ],
         "pk": "id",
         "view": "vw_fever_purchases"

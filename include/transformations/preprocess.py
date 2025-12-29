@@ -324,6 +324,7 @@ def flatten_records(
     def extract_location_fields(x):
         if isinstance(x, dict):
             return {
+                "pl_geoname_id": x.get("id_geo_name"),
                 "pl_city_name": x.get("city_name"),
                 "pl_country_code": x.get("country_code"),
                 "pl_region_code": x.get("region_code"),
@@ -331,6 +332,7 @@ def flatten_records(
                 "pl_quality": x.get("quality"),
             }
         return {
+            "pl_geoname_id":None,
             "pl_city_name": None,
             "pl_country_code": None,
             "pl_region_code": None,

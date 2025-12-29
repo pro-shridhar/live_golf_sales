@@ -148,6 +148,7 @@ WITH ranked AS (
         t.pl_region_code,
         t.pl_postal_code,
         t.pl_quality,
+        t.pl_geoname_id
         t.sync_date,
 
         ROW_NUMBER() OVER (
@@ -187,6 +188,7 @@ SELECT
     pl_region_code,
     pl_postal_code,
     pl_quality,
+    pl_geoname_id
     sync_date
 FROM ranked
 WHERE rn = 1;

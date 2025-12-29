@@ -9,6 +9,7 @@ import os
 from dateutil.parser import parse
 import pytz
 from include.utils.dag_utils import get_schedule_interval
+import pandas as pd
 
 JOB_NAME = "order_sales_fetch"
 
@@ -56,7 +57,6 @@ def order_sales_pipeline():
         # Fix if start_date is greater than end_date
         if start_date_dt > end_date_dt:
             start_date_dt = end_date_dt - timedelta(minutes=1)
-
         
         start_date = start_date_dt.strftime("%Y-%m-%d %H:%M")
         end_date = end_date_dt.strftime("%Y-%m-%d %H:%M")
@@ -107,18 +107,6 @@ def order_sales_pipeline():
         print(f"Plans:     {len(plans_df)}")
         print(f"Tickets:   {len(tickets_df)}")
 
-        def convert_complex_to_json(val):
-            if isinstance(val, (dict, list)):
-                try:
-                    return json.dumps(val)
-                except Exception:
-                    return str(val)
-            return val
-
-        # Convert for purchases_df (and optionally others)
-        for df in [purchases_df, partners_df, plans_df, tickets_df]:
-            for col in df.columns:
-                df[col] = df[col].apply(convert_complex_to_json)
 
         inserted_total = 0
         if not purchases_df.empty:

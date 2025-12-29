@@ -23,6 +23,9 @@ from include.utils.db_utils import (
     get_last_run
 )
 from include.utils.dag_utils import get_schedule_interval
+import pandas as pd
+import json
+
 
 # Configuration
 DATE_FIELD = "UPDATED_DATE_UTC"  # or "UPDATED_DATE_UTC"
