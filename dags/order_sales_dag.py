@@ -58,16 +58,16 @@ def order_sales_pipeline():
         start_date_dt = last_timestamp_dt + timedelta(minutes=1)
         
         # Calculate end date with API-aware buffer
-        # Use 15 minutes buffer because API sometimes takes up to 15 minutes to update data
+        # Use 30 minutes buffer because API sometimes takes up to 30 minutes to update data
         current_time = datetime.now(pytz.UTC)
-        end_date_dt = current_time - timedelta(minutes=15)
+        end_date_dt = current_time - timedelta(minutes=30)
         
         # Calculate time difference for logging
         time_diff_minutes = (current_time - last_timestamp_dt).total_seconds() / 60
         
         # Check if we should skip this run (watermark too recent)
         # Skip if start_date >= end_date (no valid time window)
-        # This happens when watermark is less than 16 minutes ago (1 min offset + 15 min buffer)
+        # This happens when watermark is less than 31 minutes ago (1 min offset + 30 min buffer)
         if start_date_dt >= end_date_dt:
             print(f"SKIPPING: Watermark is too recent. Start date would be >= end date.")
             print(f"Watermark (last run): {last_timestamp}")
@@ -84,7 +84,7 @@ def order_sales_pipeline():
 
         print(f"Watermark (last run): {last_timestamp}")
         print(f"Start Date (watermark + 1 min): {start_date} UTC")
-        print(f"End Date (current time - 15 min): {end_date} UTC")
+        print(f"End Date (current time - 30 min): {end_date} UTC")
         print(f"Current Time: {current_time.strftime('%Y-%m-%d %H:%M:%S %Z')}")
         print(f"Time since watermark: {time_diff_minutes:.1f} minutes")
         print(f"Time window: {(end_date_dt - start_date_dt).total_seconds() / 60:.1f} minutes")
