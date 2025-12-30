@@ -75,16 +75,18 @@ def order_sales_resync():
         watermark_dt = datetime.strptime(sales_dag_watermark, "%Y-%m-%d %H:%M")
         watermark_dt = watermark_dt.replace(tzinfo=timezone.utc)
 
-        # Calculate 2-hour lookback window (default)
+        # Calculate 2-hour lookback window (default for hourly runs)
         if not date_from_param or not date_to_param:
-            # Default: Last 2 hours up to the watermark
-            date_to = watermark_dt
-            date_from = watermark_dt - timedelta(hours=2)
+            # Default: Last 2 hours up to the watermark (with 30 min buffer to account for API lag)
+            # Use watermark minus 30 minutes as the end date to ensure data is available
+            current_time = datetime.now(timezone.utc)
+            date_to = min(watermark_dt, current_time - timedelta(minutes=30))
+            date_from = date_to - timedelta(hours=2)
             
             date_from_str = date_from.strftime("%Y-%m-%d %H:%M")
             date_to_str = date_to.strftime("%Y-%m-%d %H:%M")
             
-            logging.info(f"📅 Using default 2-hour window up to sales DAG watermark")
+            logging.info(f"📅 Using default 2-hour window: {date_from_str} to {date_to_str} (up to sales DAG watermark or current - 30 min)")
         else:
             # User provided custom date range - but still cap at watermark if needed
             date_to_dt = datetime.strptime(date_to_param, "%Y-%m-%d %H:%M")
