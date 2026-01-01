@@ -1,6 +1,7 @@
 # dags/helpers/fever_client.py
 import os
 import time
+import logging
 import requests
 from typing import Tuple, List, Dict
 from airflow.models import Variable
@@ -295,40 +296,71 @@ class FeverClient:
         except Exception as e:
             return [], str(e)
 
-    def fetch_sales_search_partition(self, endpoint: str) -> Tuple[List[Dict], str]:
+    def fetch_sales_search_partition(self, endpoint: str, max_retries: int = 3, initial_timeout: int = 120) -> Tuple[List[Dict], str]:
         """
-        Fetch data from a specific partition endpoint.
+        Fetch data from a specific partition endpoint with retry logic for timeouts.
 
         Args:
             endpoint: Partition endpoint path (e.g., "/12345?partition=0")
+            max_retries: Maximum number of retry attempts (default: 3)
+            initial_timeout: Initial timeout in seconds (default: 120, increases with retries)
 
         Returns:
             Tuple of (records_list, error_message)
         """
-        try:
-            token = self._get_token()
-            headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
+        token = self._get_token()
+        headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
-            included_fields = (
-                "&included_fields=booking_questions"
-                "&included_fields=gallery"
-                "&included_fields=owner"
-                "&included_fields=plan_codes"
-                "&included_fields=purchase_location_sources"
-                "&included_fields=session"
-                "&included_fields=taxonomies"
-                "&included_fields=utm"
-                "&included_fields=buyer"
-            )
+        included_fields = (
+            "&included_fields=booking_questions"
+            "&included_fields=gallery"
+            "&included_fields=owner"
+            "&included_fields=plan_codes"
+            "&included_fields=purchase_location_sources"
+            "&included_fields=session"
+            "&included_fields=taxonomies"
+            "&included_fields=utm"
+            "&included_fields=buyer"
+        )
 
-            # Construct full URL
-            url = f"{self.api_url}/reports/order-sales/search{endpoint}{included_fields}"
+        # Construct full URL
+        url = f"{self.api_url}/reports/order-sales/search{endpoint}{included_fields}"
 
-            r = self.session.get(url, headers=headers, timeout=60)
-            r.raise_for_status()
+        # Retry logic with exponential backoff for timeout errors
+        for attempt in range(max_retries):
+            # Increase timeout with each retry: 120s, 180s, 240s
+            timeout = initial_timeout + (attempt * 60)
+            # Use tuple timeout: (connect_timeout, read_timeout)
+            timeout_tuple = (30, timeout)
+            
+            try:
+                r = self.session.get(url, headers=headers, timeout=timeout_tuple)
+                r.raise_for_status()
 
-            data = r.json().get("data", [])
-            return data, None
+                data = r.json().get("data", [])
+                return data, None
 
-        except Exception as e:
-            return [], str(e)
+            except (requests.exceptions.Timeout, requests.exceptions.ReadTimeout) as e:
+                if attempt < max_retries - 1:
+                    # Exponential backoff: 5s, 10s, 20s
+                    wait_time = 5 * (2 ** attempt)
+                    logging.warning(
+                        f"⏱️ Partition fetch timeout (attempt {attempt + 1}/{max_retries}): {str(e)}. "
+                        f"Retrying in {wait_time}s with timeout={timeout}s..."
+                    )
+                    time.sleep(wait_time)
+                    # Refresh token for next attempt (token might expire during long waits)
+                    token = self._get_token()
+                    headers["Authorization"] = f"Bearer {token}"
+                else:
+                    return [], f"Timeout after {max_retries} attempts: {str(e)}"
+
+            except requests.exceptions.RequestException as e:
+                # For non-timeout errors, return immediately
+                return [], str(e)
+
+            except Exception as e:
+                # For other unexpected errors, return immediately
+                return [], str(e)
+
+        return [], f"Failed after {max_retries} attempts"

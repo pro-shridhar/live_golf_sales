@@ -56,7 +56,7 @@ def order_sales_resync():
     Manual override: Pass date_from/date_to params for custom range
     """
 
-    @task()
+    @task(execution_timeout=timedelta(minutes=15))
     def fetch_partition_metadata(**context):
         """
         Fetch partition metadata for the specified date range.
@@ -121,7 +121,7 @@ def order_sales_resync():
             "date_field": date_field
         }
 
-    @task(execution_timeout=timedelta(minutes=45))
+    @task(execution_timeout=timedelta(minutes=120))
     def process_partitions_with_diff(metadata: dict):
         """
         Process each partition with intelligent diff comparison.
@@ -140,11 +140,15 @@ def order_sales_resync():
         total_tickets_inserted = 0
         total_partners_inserted = 0
         total_plans_inserted = 0
+        
+        # Track failed partitions
+        failed_partitions = []
 
         for idx, partition in enumerate(partitions, start=1):
             endpoint = partition.get("endpoint")
             if not endpoint:
                 logging.warning(f"⚠️ Partition {idx} missing endpoint - skipping")
+                failed_partitions.append({"partition": idx, "endpoint": None, "error": "Missing endpoint"})
                 continue
 
             logging.info(f"📦 Processing partition {idx}/{len(partitions)}: {endpoint}")
@@ -153,6 +157,7 @@ def order_sales_resync():
             records, error = client.fetch_sales_search_partition(endpoint)
             if error:
                 logging.error(f"❌ Partition {idx} fetch failed: {error}")
+                failed_partitions.append({"partition": idx, "endpoint": endpoint, "error": error})
                 continue
 
             if not records:
@@ -284,6 +289,7 @@ def order_sales_resync():
         logging.info(f"Tickets inserted (diff):       {total_tickets_inserted}")
         logging.info(f"Partners inserted (diff):      {total_partners_inserted}")
         logging.info(f"Plans inserted (diff):         {total_plans_inserted}")
+        logging.info(f"Failed partitions:             {len(failed_partitions)}/{len(partitions)}")
         logging.info("=" * 60)
 
         return {
@@ -291,22 +297,75 @@ def order_sales_resync():
             "purchases_inserted": total_purchases_inserted,
             "tickets_inserted": total_tickets_inserted,
             "partners_inserted": total_partners_inserted,
-            "plans_inserted": total_plans_inserted
+            "plans_inserted": total_plans_inserted,
+            "failed_partitions": failed_partitions,
+            "total_partitions": len(partitions)
         }
+
+    @task()
+    def trigger_upsert(result: dict, **context):
+        """
+        Conditionally trigger the upsert DAG only if new records were inserted.
+        """
+        from airflow.models import DagRun
+        from airflow.utils.session import provide_session
+        
+        purchases_inserted = result.get("purchases_inserted", 0)
+        tickets_inserted = result.get("tickets_inserted", 0)
+        partners_inserted = result.get("partners_inserted", 0)
+        plans_inserted = result.get("plans_inserted", 0)
+        
+        total_inserted = purchases_inserted + tickets_inserted + partners_inserted + plans_inserted
+        
+        if total_inserted > 0:
+            logging.info(f"✅ {total_inserted} new records inserted. Triggering upsert DAG...")
+            logging.info(f"  Purchases: {purchases_inserted}, Tickets: {tickets_inserted}, "
+                        f"Partners: {partners_inserted}, Plans: {plans_inserted}")
+            
+            # Trigger upsert DAG to refresh main tables
+            TriggerDagRunOperator(
+                task_id="trigger_upsert_dag",
+                trigger_dag_id="upsert_from_views_with_db_utils",
+                wait_for_completion=False,
+                reset_dag_run=True
+            )
+            
+            return {"triggered": True, "total_inserted": total_inserted}
+        else:
+            logging.info("⏭️ No new records inserted. Skipping upsert DAG trigger.")
+            return {"triggered": False, "total_inserted": 0}
+
+    @task()
+    def check_for_failures(result: dict):
+        """
+        Check for partition failures and raise exception if any occurred.
+        This runs AFTER the upsert DAG is triggered (if needed) to ensure data refresh happens.
+        """
+        failed_partitions = result.get("failed_partitions", [])
+        total_partitions = result.get("total_partitions", 0)
+        
+        if failed_partitions:
+            error_details = "\n".join([
+                f"  Partition {fp['partition']} ({fp.get('endpoint', 'N/A')}): {fp['error']}"
+                for fp in failed_partitions
+            ])
+            error_message = (
+                f"❌ Task failed: {len(failed_partitions)} out of {total_partitions} partitions failed to fetch.\n"
+                f"Failed partitions:\n{error_details}"
+            )
+            logging.error(error_message)
+            raise Exception(error_message)
+        
+        logging.info("✅ All partitions processed successfully")
+        return result
 
     # Define flow
     metadata = fetch_partition_metadata()
     result = process_partitions_with_diff(metadata)
+    trigger_result = trigger_upsert(result)
 
-    # Trigger upsert DAG to refresh main tables
-    trigger_upsert = TriggerDagRunOperator(
-        task_id="trigger_upsert_dag",
-        trigger_dag_id="upsert_from_views_with_db_utils",
-        wait_for_completion=False,
-        reset_dag_run=True
-    )
-
-    result >> trigger_upsert
+    # Check for failures AFTER conditionally triggering upsert DAG
+    result >> trigger_result >> check_for_failures(result)
 
 
 # Instantiate DAG
