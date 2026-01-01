@@ -5,6 +5,7 @@ import logging
 import requests
 from typing import Tuple, List, Dict
 from airflow.models import Variable
+from include.utils.retry_utils import retry_with_backoff
 
 class FeverClient:
     def __init__(self):
@@ -16,7 +17,18 @@ class FeverClient:
         self.session = requests.Session()
         self.session.headers.update({"Accept": "application/json"})
 
-    def _get_token(self, timeout=30) -> str:
+    @retry_with_backoff(max_retries=3, initial_timeout=60, timeout_increment=30, 
+                       backoff_base=2, backoff_multiplier=2, operation_name="Token fetch")
+    def _get_token(self, timeout=60) -> str:
+        """
+        Get authentication token with retry logic for timeout errors.
+        
+        Args:
+            timeout: Request timeout in seconds (default: 60, increased automatically on retries)
+        
+        Returns:
+            Access token string
+        """
         payload = {
             "username": self.username,
             "password": self.password,
@@ -296,19 +308,26 @@ class FeverClient:
         except Exception as e:
             return [], str(e)
 
-    def fetch_sales_search_partition(self, endpoint: str, max_retries: int = 3, initial_timeout: int = 120) -> Tuple[List[Dict], str]:
+    @retry_with_backoff(max_retries=3, initial_timeout=120, timeout_increment=60, 
+                       backoff_base=5, backoff_multiplier=2, operation_name="Partition fetch")
+    def fetch_sales_search_partition(self, endpoint: str, token: str = None, timeout: int = 120) -> Tuple[List[Dict], str, str]:
         """
         Fetch data from a specific partition endpoint with retry logic for timeouts.
 
         Args:
             endpoint: Partition endpoint path (e.g., "/12345?partition=0")
-            max_retries: Maximum number of retry attempts (default: 3)
-            initial_timeout: Initial timeout in seconds (default: 120, increases with retries)
+            token: Optional authentication token. If not provided, will fetch a new one.
+            timeout: Request timeout in seconds (default: 120, increased automatically on retries by decorator)
 
         Returns:
-            Tuple of (records_list, error_message)
+            Tuple of (records_list, error_message, updated_token)
+            - If successful: (data, None, token)
+            - If error: ([], error_message, token)
+            - Token is updated if refreshed during 401 handling
         """
-        token = self._get_token()
+        # Reuse provided token or fetch a new one
+        if token is None:
+            token = self._get_token()
         headers = {"Authorization": f"Bearer {token}", "Accept": "application/json"}
 
         included_fields = (
@@ -326,41 +345,26 @@ class FeverClient:
         # Construct full URL
         url = f"{self.api_url}/reports/order-sales/search{endpoint}{included_fields}"
 
-        # Retry logic with exponential backoff for timeout errors
-        for attempt in range(max_retries):
-            # Increase timeout with each retry: 120s, 180s, 240s
-            timeout = initial_timeout + (attempt * 60)
+        try:
             # Use tuple timeout: (connect_timeout, read_timeout)
             timeout_tuple = (30, timeout)
+            r = self.session.get(url, headers=headers, timeout=timeout_tuple)
             
-            try:
+            # Check for 401 Unauthorized - retry after refreshing token
+            if r.status_code == 401:
+                logging.warning(f"Token expired (401). Refreshing token...")
+                token = self._get_token()
+                headers["Authorization"] = f"Bearer {token}"
+                # Retry the request with new token
                 r = self.session.get(url, headers=headers, timeout=timeout_tuple)
-                r.raise_for_status()
+            
+            r.raise_for_status()
+            data = r.json().get("data", [])
+            return data, None, token
 
-                data = r.json().get("data", [])
-                return data, None
-
-            except (requests.exceptions.Timeout, requests.exceptions.ReadTimeout) as e:
-                if attempt < max_retries - 1:
-                    # Exponential backoff: 5s, 10s, 20s
-                    wait_time = 5 * (2 ** attempt)
-                    logging.warning(
-                        f"⏱️ Partition fetch timeout (attempt {attempt + 1}/{max_retries}): {str(e)}. "
-                        f"Retrying in {wait_time}s with timeout={timeout}s..."
-                    )
-                    time.sleep(wait_time)
-                    # Refresh token for next attempt (token might expire during long waits)
-                    token = self._get_token()
-                    headers["Authorization"] = f"Bearer {token}"
-                else:
-                    return [], f"Timeout after {max_retries} attempts: {str(e)}"
-
-            except requests.exceptions.RequestException as e:
-                # For non-timeout errors, return immediately
-                return [], str(e)
-
-            except Exception as e:
-                # For other unexpected errors, return immediately
-                return [], str(e)
-
-        return [], f"Failed after {max_retries} attempts"
+        except (requests.exceptions.Timeout, requests.exceptions.ReadTimeout):
+            # Let timeout exceptions propagate to decorator for retry
+            raise
+        except Exception as e:
+            # For other unexpected errors, return tuple instead of raising
+            return [], str(e), token

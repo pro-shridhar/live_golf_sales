@@ -135,6 +135,9 @@ def order_sales_resync():
         client = FeverClient()
         sync_date = datetime.now(timezone.utc)
 
+        logging.info("Fetching authentication token...")
+        token = client._get_token()
+
         total_api_records = 0
         total_purchases_inserted = 0
         total_tickets_inserted = 0
@@ -154,7 +157,8 @@ def order_sales_resync():
             logging.info(f"📦 Processing partition {idx}/{len(partitions)}: {endpoint}")
 
             # Fetch partition data
-            records, error = client.fetch_sales_search_partition(endpoint)
+            records, error, token = client.fetch_sales_search_partition(endpoint, token=token)
+            
             if error:
                 logging.error(f"❌ Partition {idx} fetch failed: {error}")
                 failed_partitions.append({"partition": idx, "endpoint": endpoint, "error": error})
