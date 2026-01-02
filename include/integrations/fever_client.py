@@ -18,7 +18,7 @@ class FeverClient:
         # Initialize token manager
         self.token_manager = TokenManager(
             cache_key="FEVER_TOKEN_CACHE",
-            cache_duration=50 * 60  # 50 minutes
+            cache_duration=28 * 60  # 29 minutes. Fever token expires in 30 minutes.
         )
 
         self.session = requests.Session()
