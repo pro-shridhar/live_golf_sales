@@ -93,6 +93,13 @@ class FeverClient:
         for attempt in range(max_attempts):
             url = f"{self.api_url}/reports/order-sales/search/{search_id}?page=0{included_fields}"
             r = self.session.get(url, headers=headers, timeout=60)
+            
+            # Handle 401 during polling - refresh token and retry
+            if r.status_code == 401:
+                logging.warning("Token expired during polling (401). Refreshing token...")
+                token = self._get_token(force_refresh=True)
+                headers["Authorization"] = f"Bearer {token}"
+                r = self.session.get(url, headers=headers, timeout=60)
 
             if r.status_code == 202:
                 time.sleep(poll_interval)
@@ -113,6 +120,14 @@ class FeverClient:
                 continue
             page_url = f"{self.api_url}/reports/order-sales/search{endpoint}{included_fields}"
             rr = self.session.get(page_url, headers=headers, timeout=60)
+            
+            # Handle 401 during partition fetching - refresh token and retry
+            if rr.status_code == 401:
+                logging.warning("Token expired during partition fetch (401). Refreshing token...")
+                token = self._get_token(force_refresh=True)
+                headers["Authorization"] = f"Bearer {token}"
+                rr = self.session.get(page_url, headers=headers, timeout=60)
+            
             rr.raise_for_status()
             all_records.extend(rr.json().get("data", []))
 
@@ -131,6 +146,14 @@ class FeverClient:
             }
             headers = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
             r = self.session.post(url, json=payload, headers=headers, timeout=60)
+            
+            # Handle 401 Unauthorized - refresh token and retry
+            if r.status_code == 401:
+                logging.warning("Token expired (401). Refreshing token...")
+                token = self._get_token(force_refresh=True)
+                headers["Authorization"] = f"Bearer {token}"
+                r = self.session.post(url, json=payload, headers=headers, timeout=60)
+            
             if r.status_code == 202:
                 search_id = r.json().get("search_id")
                 records = self._fetch_pages_by_search_id(search_id, token)
@@ -154,6 +177,14 @@ class FeverClient:
             # Step 1: initiate plan search
             search_url = f"{self.api_url}/plans/search"
             r = self.session.post(search_url, json={"plan_ids": []}, headers=headers, timeout=60)
+            
+            # Handle 401 Unauthorized - refresh token and retry
+            if r.status_code == 401:
+                logging.warning("Token expired (401). Refreshing token...")
+                token = self._get_token(force_refresh=True)
+                headers["Authorization"] = f"Bearer {token}"
+                r = self.session.post(search_url, json={"plan_ids": []}, headers=headers, timeout=60)
+            
             r.raise_for_status()
 
             # Validate and extract search_id
@@ -166,6 +197,14 @@ class FeverClient:
 
             for attempt in range(max_retries):
                 rr = self.session.get(page_url, headers=headers, timeout=60)
+                
+                # Handle 401 during polling - refresh token and retry
+                if rr.status_code == 401:
+                    logging.warning("Token expired during polling (401). Refreshing token...")
+                    token = self._get_token(force_refresh=True)
+                    headers["Authorization"] = f"Bearer {token}"
+                    rr = self.session.get(page_url, headers=headers, timeout=60)
+                
                 if rr.status_code == 202:
                     time.sleep(sleep_seconds)
                     continue
@@ -195,6 +234,13 @@ class FeverClient:
             # Step 1: Initiate session search
             search_url = f"{self.api_url}/sessions/search"
             r = self.session.post(search_url, json={"session_ids": []}, headers=headers, timeout=60)
+            
+            # Handle 401 Unauthorized - refresh token and retry
+            if r.status_code == 401:
+                logging.warning("Token expired (401). Refreshing token...")
+                token = self._get_token(force_refresh=True)
+                headers["Authorization"] = f"Bearer {token}"
+                r = self.session.post(search_url, json={"session_ids": []}, headers=headers, timeout=60)
 
             if r.status_code != 202:
                 raise ValueError(f"Unexpected response: {r.status_code}, {r.text}")
@@ -212,6 +258,13 @@ class FeverClient:
             while time.time() - start <= max_wait:
                 page_url = f"{self.api_url}/sessions/search/{search_id}?page=0"
                 rr = self.session.get(page_url, headers=headers, timeout=60)
+                
+                # Handle 401 during polling - refresh token and retry
+                if rr.status_code == 401:
+                    logging.warning("Token expired during polling (401). Refreshing token...")
+                    token = self._get_token(force_refresh=True)
+                    headers["Authorization"] = f"Bearer {token}"
+                    rr = self.session.get(page_url, headers=headers, timeout=60)
 
                 if rr.status_code == 202:
                     time.sleep(poll_interval)
@@ -232,6 +285,13 @@ class FeverClient:
             while page < max_pages:
                 page_url = f"{self.api_url}/sessions/search/{search_id}?page={page}"
                 rr = self.session.get(page_url, headers=headers, timeout=60)
+                
+                # Handle 401 during pagination - refresh token and retry
+                if rr.status_code == 401:
+                    logging.warning("Token expired during pagination (401). Refreshing token...")
+                    token = self._get_token(force_refresh=True)
+                    headers["Authorization"] = f"Bearer {token}"
+                    rr = self.session.get(page_url, headers=headers, timeout=60)
 
                 # Gracefully handle 400 (invalid page)
                 if rr.status_code == 400:
@@ -292,6 +352,14 @@ class FeverClient:
 
             # Initiate search
             r = self.session.post(url, json=payload, headers=headers, timeout=60)
+            
+            # Handle 401 Unauthorized - refresh token and retry
+            if r.status_code == 401:
+                logging.warning("Token expired (401). Refreshing token...")
+                token = self._get_token(force_refresh=True)
+                headers["Authorization"] = f"Bearer {token}"
+                r = self.session.post(url, json=payload, headers=headers, timeout=60)
+            
             if r.status_code != 202:
                 err = r.json().get("detail", r.text)
                 return [], f"API error: {err}"
@@ -321,6 +389,13 @@ class FeverClient:
             while True:
                 url_poll = f"{self.api_url}/reports/order-sales/search/{search_id}?page=0{included_fields}"
                 rr = self.session.get(url_poll, headers=headers_get, timeout=60)
+                
+                # Handle 401 during polling - refresh token and retry
+                if rr.status_code == 401:
+                    logging.warning("Token expired during polling (401). Refreshing token...")
+                    token = self._get_token(force_refresh=True)
+                    headers_get["Authorization"] = f"Bearer {token}"
+                    rr = self.session.get(url_poll, headers=headers_get, timeout=60)
 
                 if rr.status_code == 202:
                     if time.time() - start > timeout_seconds:
