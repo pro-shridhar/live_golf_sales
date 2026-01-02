@@ -317,38 +317,38 @@ def order_sales_resync():
             "total_partitions": len(partitions)
         }
 
-    @task()
-    def trigger_upsert(result: dict, **context):
-        """
-        Conditionally trigger the upsert DAG only if new records were inserted.
-        """
-        from airflow.models import DagRun
-        from airflow.utils.session import provide_session
+    # @task()
+    # def trigger_upsert(result: dict, **context):
+    #     """
+    #     Conditionally trigger the upsert DAG only if new records were inserted.
+    #     """
+    #     from airflow.models import DagRun
+    #     from airflow.utils.session import provide_session
         
-        purchases_inserted = result.get("purchases_inserted", 0)
-        tickets_inserted = result.get("tickets_inserted", 0)
-        partners_inserted = result.get("partners_inserted", 0)
-        plans_inserted = result.get("plans_inserted", 0)
+    #     purchases_inserted = result.get("purchases_inserted", 0)
+    #     tickets_inserted = result.get("tickets_inserted", 0)
+    #     partners_inserted = result.get("partners_inserted", 0)
+    #     plans_inserted = result.get("plans_inserted", 0)
         
-        total_inserted = purchases_inserted + tickets_inserted + partners_inserted + plans_inserted
+    #     total_inserted = purchases_inserted + tickets_inserted + partners_inserted + plans_inserted
         
-        if total_inserted > 0:
-            logging.info(f"✅ {total_inserted} new records inserted. Triggering upsert DAG...")
-            logging.info(f"  Purchases: {purchases_inserted}, Tickets: {tickets_inserted}, "
-                        f"Partners: {partners_inserted}, Plans: {plans_inserted}")
+    #     if total_inserted > 0:
+    #         logging.info(f"✅ {total_inserted} new records inserted. Triggering upsert DAG...")
+    #         logging.info(f"  Purchases: {purchases_inserted}, Tickets: {tickets_inserted}, "
+    #                     f"Partners: {partners_inserted}, Plans: {plans_inserted}")
             
-            # Trigger upsert DAG to refresh main tables
-            TriggerDagRunOperator(
-                task_id="trigger_upsert_dag",
-                trigger_dag_id="upsert_from_views_with_db_utils",
-                wait_for_completion=False,
-                reset_dag_run=True
-            )
+    #         # Trigger upsert DAG to refresh main tables
+    #         TriggerDagRunOperator(
+    #             task_id="trigger_upsert_dag",
+    #             trigger_dag_id="upsert_from_views_with_db_utils",
+    #             wait_for_completion=False,
+    #             reset_dag_run=True
+    #         )
             
-            return {"triggered": True, "total_inserted": total_inserted}
-        else:
-            logging.info("⏭️ No new records inserted. Skipping upsert DAG trigger.")
-            return {"triggered": False, "total_inserted": 0}
+    #         return {"triggered": True, "total_inserted": total_inserted}
+    #     else:
+    #         logging.info("⏭️ No new records inserted. Skipping upsert DAG trigger.")
+    #         return {"triggered": False, "total_inserted": 0}
 
     @task()
     def check_for_failures(result: dict):
@@ -377,10 +377,21 @@ def order_sales_resync():
     # Define flow
     metadata = fetch_partition_metadata()
     result = process_partitions_with_diff(metadata)
-    trigger_result = trigger_upsert(result)
+    # trigger_result = trigger_upsert(result)
 
-    # Check for failures AFTER conditionally triggering upsert DAG
-    result >> trigger_result >> check_for_failures(result)
+    # # Check for failures AFTER conditionally triggering upsert DAG
+    # result >> trigger_result >> check_for_failures(result)
+    
+    # Trigger Upsert DAG after pipeline finishes
+    trigger_upsert_task = TriggerDagRunOperator(
+        task_id="trigger_upsert",
+        trigger_dag_id="upsert_from_views_with_db_utils",
+        wait_for_completion=False,
+        reset_dag_run=True
+    )
+    
+    # Check for failures AFTER triggering upsert DAG
+    result >> trigger_upsert_task >> check_for_failures(result)
 
 
 # Instantiate DAG
