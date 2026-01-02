@@ -39,8 +39,8 @@ class FeverClient:
         if cached_token:
             return cached_token
         
-        # Fetch new token
-        token = self._fetch_new_token(timeout)
+        # Fetch new token (timeout passed as keyword arg to avoid conflict with retry decorator)
+        token = self._fetch_new_token(timeout=timeout)
         
         # Store new token
         self.token_manager.save_token(token)
