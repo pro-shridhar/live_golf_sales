@@ -361,6 +361,10 @@ def flatten_records(
     purchases_df["buyer_id"] = purchases_with_all["buyer_id"].astype("Int64")
 
     purchases_df = pd.concat([purchases_exploded.drop(columns=["_tmp_location"]), pls_df], axis=1)
+
+    if not purchases_df.empty:
+       purchases_df["pl_geoname_id"] = pd.to_numeric(purchases_df["pl_geoname_id"], errors='coerce').astype("Int64")
+
     purchases_df = purchases_df.drop(columns=[
         "buyer", "tickets", "plan", "partner", "modified_date_utc","parent_order_id","utm"
     ], errors="ignore")
