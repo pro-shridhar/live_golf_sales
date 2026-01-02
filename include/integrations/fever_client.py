@@ -6,6 +6,7 @@ import requests
 from typing import Tuple, List, Dict
 from airflow.models import Variable
 from include.utils.retry_utils import retry_with_backoff
+from include.utils.token_manager import TokenManager
 
 class FeverClient:
     def __init__(self):
@@ -14,14 +15,44 @@ class FeverClient:
         self.username = Variable.get("FEVER_USERNAME")
         self.password = Variable.get("FEVER_PASSWORD")
 
+        # Initialize token manager
+        self.token_manager = TokenManager(
+            cache_key="FEVER_TOKEN_CACHE",
+            cache_duration=50 * 60  # 50 minutes
+        )
+
         self.session = requests.Session()
         self.session.headers.update({"Accept": "application/json"})
 
+    def _get_token(self, timeout=60, force_refresh=False) -> str:
+        """
+        Get authentication token
+        
+        Args:
+            timeout: Request timeout in seconds (default: 60, increased automatically on retries)
+            force_refresh: If True, force a new token fetch even if cached token exists
+        
+        Returns:
+            Access token string
+        """
+        cached_token = self.token_manager.get_token(force_refresh=force_refresh)
+        if cached_token:
+            return cached_token
+        
+        # Fetch new token
+        token = self._fetch_new_token(timeout)
+        
+        # Store new token
+        self.token_manager.save_token(token)
+        
+        return token
+
     @retry_with_backoff(max_retries=3, initial_timeout=60, timeout_increment=30, 
                        backoff_base=2, backoff_multiplier=2, operation_name="Token fetch")
-    def _get_token(self, timeout=60) -> str:
+    def _fetch_new_token(self, timeout=60) -> str:
         """
-        Get authentication token with retry logic for timeout errors.
+        Fetch a new authentication token from the API.
+        This method is wrapped with retry logic.
         
         Args:
             timeout: Request timeout in seconds (default: 60, increased automatically on retries)
@@ -353,7 +384,7 @@ class FeverClient:
             # Check for 401 Unauthorized - retry after refreshing token
             if r.status_code == 401:
                 logging.warning(f"Token expired (401). Refreshing token...")
-                token = self._get_token()
+                token = self._get_token(force_refresh=True)  # Force refresh on 401
                 headers["Authorization"] = f"Bearer {token}"
                 # Retry the request with new token
                 r = self.session.get(url, headers=headers, timeout=timeout_tuple)
