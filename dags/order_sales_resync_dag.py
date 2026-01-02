@@ -156,133 +156,144 @@ def order_sales_resync():
 
             logging.info(f"📦 Processing partition {idx}/{len(partitions)}: {endpoint}")
 
-            # Fetch partition data
-            records, error, token = client.fetch_sales_search_partition(endpoint, token=token)
-            
-            if error:
-                logging.error(f"❌ Partition {idx} fetch failed: {error}")
-                failed_partitions.append({"partition": idx, "endpoint": endpoint, "error": error})
+            try:
+                # Fetch partition data
+                records, error, token = client.fetch_sales_search_partition(endpoint, token=token)
+                
+                if error:
+                    raise Exception(f"Fetch failed: {error}")
+
+                if not records:
+                    logging.info(f"⏭️ Partition {idx} empty - skipping")
+                    continue
+
+                total_api_records += len(records)
+                logging.info(f"  ↓ Fetched {len(records)} records from API")
+
+                # Flatten records
+                purchases_df, partners_df, plans_df, tickets_df = flatten_records(records, sync_date)
+
+                # Debug logging for tickets
+                logging.info(f"  📊 Preprocessing results:")
+                logging.info(f"     Purchases: {len(purchases_df)} rows")
+                logging.info(f"     Partners:  {len(partners_df)} rows")
+                logging.info(f"     Plans:     {len(plans_df)} rows")
+                logging.info(f"     Tickets:   {len(tickets_df)} rows")
+
+                # === PURCHASES: Diff-based insert ===
+                if not purchases_df.empty:
+                    purchase_ids = purchases_df["id"].dropna().astype(int).tolist()
+                    logging.info(f"  🔍 Comparing {len(purchase_ids)} purchases...")
+
+                    # Fetch latest DB records (by sync_date only, not quality-based)
+                    db_purchases_df = get_latest_purchases_by_ids(purchase_ids)
+
+                    logging.info(f"     DB purchases: Fetched {len(db_purchases_df)} records from backup for comparison")
+                    # Compare and filter diffs
+                    diff_purchases_df = compare_and_filter_diffs(
+                        api_df=purchases_df,
+                        db_df=db_purchases_df,
+                        pk="id",
+                        timestamp_col="updated_date_utc"
+                    )
+
+                    if not diff_purchases_df.empty:
+                        logging.info(f"     Inserting {len(diff_purchases_df)} purchases")
+                        inserted = bulk_insert_df(diff_purchases_df, "fever_purchases_history")
+                        total_purchases_inserted += inserted
+                        logging.info(f"  ✅ Inserted {inserted}/{len(purchases_df)} purchases (skipped {len(purchases_df) - inserted} unchanged)")
+                    else:
+                        logging.info(f"  ⏭️ All {len(purchases_df)} purchases already up-to-date - skipped")
+
+                # === TICKETS: Diff-based insert ===
+                if not tickets_df.empty:
+                    ticket_ids = tickets_df["ticket_id"].dropna().astype(int).tolist()
+                    logging.info(f"  🔍 Comparing {len(ticket_ids)} tickets...")
+                    logging.info(f"     API tickets: {len(tickets_df)} total, {len(ticket_ids)} unique ticket_ids")
+
+                    # Fetch latest DB records (by sync_date only, not modified_date)
+                    db_tickets_df = get_latest_tickets_by_ids(ticket_ids)
+                    logging.info(f"     DB tickets: Fetched {len(db_tickets_df)} records from backup for comparison")
+
+                    # Compare and filter diffs
+                    diff_tickets_df = compare_and_filter_diffs(
+                        api_df=tickets_df,
+                        db_df=db_tickets_df,
+                        pk="ticket_id",
+                        timestamp_col="modified_date_utc"
+                    )
+
+                    if not diff_tickets_df.empty:
+                        logging.info(f"     Inserting {len(diff_tickets_df)} tickets")
+                        inserted = bulk_insert_df(diff_tickets_df, "fever_tickets_history")
+                        total_tickets_inserted += inserted
+                        logging.info(f"  ✅ Inserted {inserted}/{len(tickets_df)} tickets (skipped {len(tickets_df) - inserted} unchanged)")
+                    else:
+                        logging.info(f"  ⏭️ All {len(tickets_df)} tickets already up-to-date - skipped")
+                else:
+                    logging.warning(f"  ⚠️ No tickets found in this partition (tickets_df is empty)")
+
+                # === PARTNERS: Diff-based insert ===
+                if not partners_df.empty:
+                    purchase_ids = partners_df["purchase_id"].dropna().astype(int).tolist()
+                    logging.info(f"  🔍 Comparing {len(purchase_ids)} partners...")
+
+                    # Fetch latest DB records (by sync_date only)
+                    db_partners_df = get_latest_partners_by_ids(purchase_ids)
+                    logging.info(f"     DB partners: Fetched {len(db_partners_df)} records from backup for comparison")
+
+                    # Compare and filter diffs
+                    diff_partners_df = compare_and_filter_diffs(
+                        api_df=partners_df,
+                        db_df=db_partners_df,
+                        pk="purchase_id",
+                        timestamp_col="created_date_utc"
+                    )
+
+                    if not diff_partners_df.empty:
+                        logging.info(f"     Inserting {len(diff_partners_df)} partners")
+                        inserted = bulk_insert_df(diff_partners_df, "fever_partners_history")
+                        total_partners_inserted += inserted
+                        logging.info(f"  ✅ Inserted {inserted}/{len(partners_df)} partners (skipped {len(partners_df) - inserted} unchanged)")
+                    else:
+                        logging.info(f"  ⏭️ All {len(partners_df)} partners already up-to-date - skipped")
+
+                # === PLANS: Diff-based insert ===
+                if not plans_df.empty:
+                    purchase_ids = plans_df["purchase_id"].dropna().astype(int).tolist()
+                    logging.info(f"  🔍 Comparing {len(purchase_ids)} plans...")
+
+                    # Fetch latest DB records (by sync_date only)
+                    db_plans_df = get_latest_plans_by_ids(purchase_ids)
+                    logging.info(f"     DB plans: Fetched {len(db_plans_df)} records from backup for comparison")
+
+                    # Compare and filter diffs
+                    diff_plans_df = compare_and_filter_diffs(
+                        api_df=plans_df,
+                        db_df=db_plans_df,
+                        pk="purchase_id",
+                        timestamp_col="launch"
+                    )
+
+                    if not diff_plans_df.empty:
+                        logging.info(f"     Inserting {len(diff_plans_df)} plans")
+                        inserted = bulk_insert_df(diff_plans_df, "fever_plans_history")
+                        total_plans_inserted += inserted
+                        logging.info(f"  ✅ Inserted {inserted}/{len(plans_df)} plans (skipped {len(plans_df) - inserted} unchanged)")
+                    else:
+                        logging.info(f"  ⏭️ All {len(plans_df)} plans already up-to-date - skipped")
+                
+                logging.info(f"  ✅ Partition {idx} processed successfully")
+                
+            except Exception as e:
+                error_msg = str(e)
+                logging.error(f"❌ Partition {idx} processing failed: {error_msg}")
+                failed_partitions.append({
+                    "partition": idx,
+                    "endpoint": endpoint,
+                    "error": error_msg
+                })
                 continue
-
-            if not records:
-                logging.info(f"⏭️ Partition {idx} empty - skipping")
-                continue
-
-            total_api_records += len(records)
-            logging.info(f"  ↓ Fetched {len(records)} records from API")
-
-            # Flatten records
-            purchases_df, partners_df, plans_df, tickets_df = flatten_records(records, sync_date)
-
-            # Debug logging for tickets
-            logging.info(f"  📊 Preprocessing results:")
-            logging.info(f"     Purchases: {len(purchases_df)} rows")
-            logging.info(f"     Partners:  {len(partners_df)} rows")
-            logging.info(f"     Plans:     {len(plans_df)} rows")
-            logging.info(f"     Tickets:   {len(tickets_df)} rows")
-
-            # === PURCHASES: Diff-based insert ===
-            if not purchases_df.empty:
-                purchase_ids = purchases_df["id"].dropna().astype(int).tolist()
-                logging.info(f"  🔍 Comparing {len(purchase_ids)} purchases...")
-
-                # Fetch latest DB records (by sync_date only, not quality-based)
-                db_purchases_df = get_latest_purchases_by_ids(purchase_ids)
-
-                logging.info(f"     DB purchases: Fetched {len(db_purchases_df)} records from backup for comparison")
-                # Compare and filter diffs
-                diff_purchases_df = compare_and_filter_diffs(
-                    api_df=purchases_df,
-                    db_df=db_purchases_df,
-                    pk="id",
-                    timestamp_col="updated_date_utc"
-                )
-
-                if not diff_purchases_df.empty:
-                    logging.info(f"     Inserting {len(diff_purchases_df)} purchases")
-                    inserted = bulk_insert_df(diff_purchases_df, "fever_purchases_history")
-                    total_purchases_inserted += inserted
-                    logging.info(f"  ✅ Inserted {inserted}/{len(purchases_df)} purchases (skipped {len(purchases_df) - inserted} unchanged)")
-                else:
-                    logging.info(f"  ⏭️ All {len(purchases_df)} purchases already up-to-date - skipped")
-
-            # === TICKETS: Diff-based insert ===
-            if not tickets_df.empty:
-                ticket_ids = tickets_df["ticket_id"].dropna().astype(int).tolist()
-                logging.info(f"  🔍 Comparing {len(ticket_ids)} tickets...")
-                logging.info(f"     API tickets: {len(tickets_df)} total, {len(ticket_ids)} unique ticket_ids")
-
-                # Fetch latest DB records (by sync_date only, not modified_date)
-                db_tickets_df = get_latest_tickets_by_ids(ticket_ids)
-                logging.info(f"     DB tickets: Fetched {len(db_tickets_df)} records from backup for comparison")
-
-                # Compare and filter diffs
-                diff_tickets_df = compare_and_filter_diffs(
-                    api_df=tickets_df,
-                    db_df=db_tickets_df,
-                    pk="ticket_id",
-                    timestamp_col="modified_date_utc"
-                )
-
-                if not diff_tickets_df.empty:
-                    logging.info(f"     Inserting {len(diff_tickets_df)} tickets")
-                    inserted = bulk_insert_df(diff_tickets_df, "fever_tickets_history")
-                    total_tickets_inserted += inserted
-                    logging.info(f"  ✅ Inserted {inserted}/{len(tickets_df)} tickets (skipped {len(tickets_df) - inserted} unchanged)")
-                else:
-                    logging.info(f"  ⏭️ All {len(tickets_df)} tickets already up-to-date - skipped")
-            else:
-                logging.warning(f"  ⚠️ No tickets found in this partition (tickets_df is empty)")
-
-            # === PARTNERS: Diff-based insert ===
-            if not partners_df.empty:
-                purchase_ids = partners_df["purchase_id"].dropna().astype(int).tolist()
-                logging.info(f"  🔍 Comparing {len(purchase_ids)} partners...")
-
-                # Fetch latest DB records (by sync_date only)
-                db_partners_df = get_latest_partners_by_ids(purchase_ids)
-                logging.info(f"     DB partners: Fetched {len(db_partners_df)} records from backup for comparison")
-
-                # Compare and filter diffs
-                diff_partners_df = compare_and_filter_diffs(
-                    api_df=partners_df,
-                    db_df=db_partners_df,
-                    pk="purchase_id",
-                    timestamp_col="created_date_utc"
-                )
-
-                if not diff_partners_df.empty:
-                    logging.info(f"     Inserting {len(diff_partners_df)} partners")
-                    inserted = bulk_insert_df(diff_partners_df, "fever_partners_history")
-                    total_partners_inserted += inserted
-                    logging.info(f"  ✅ Inserted {inserted}/{len(partners_df)} partners (skipped {len(partners_df) - inserted} unchanged)")
-                else:
-                    logging.info(f"  ⏭️ All {len(partners_df)} partners already up-to-date - skipped")
-
-            # === PLANS: Diff-based insert ===
-            if not plans_df.empty:
-                purchase_ids = plans_df["purchase_id"].dropna().astype(int).tolist()
-                logging.info(f"  🔍 Comparing {len(purchase_ids)} plans...")
-
-                # Fetch latest DB records (by sync_date only)
-                db_plans_df = get_latest_plans_by_ids(purchase_ids)
-                logging.info(f"     DB plans: Fetched {len(db_plans_df)} records from backup for comparison")
-
-                # Compare and filter diffs
-                diff_plans_df = compare_and_filter_diffs(
-                    api_df=plans_df,
-                    db_df=db_plans_df,
-                    pk="purchase_id",
-                    timestamp_col="launch"
-                )
-
-                if not diff_plans_df.empty:
-                    logging.info(f"     Inserting {len(diff_plans_df)} plans")
-                    inserted = bulk_insert_df(diff_plans_df, "fever_plans_history")
-                    total_plans_inserted += inserted
-                    logging.info(f"  ✅ Inserted {inserted}/{len(plans_df)} plans (skipped {len(plans_df) - inserted} unchanged)")
-                else:
-                    logging.info(f"  ⏭️ All {len(plans_df)} plans already up-to-date - skipped")
 
         # Summary
         logging.info("=" * 60)
@@ -354,7 +365,7 @@ def order_sales_resync():
                 for fp in failed_partitions
             ])
             error_message = (
-                f"❌ Task failed: {len(failed_partitions)} out of {total_partitions} partitions failed to fetch.\n"
+                f"❌ Task failed: {len(failed_partitions)} out of {total_partitions} partitions failed to process.\n"
                 f"Failed partitions:\n{error_details}"
             )
             logging.error(error_message)
