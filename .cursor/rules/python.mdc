@@ -1,0 +1,148 @@
+---
+alwaysApply: true
+---
+# Python Coding Standards
+
+This document outlines coding standards and best practices for all Python files in the LIV Golf Sales ETL project.
+
+## Early Exit Strategy
+
+### Rule: Use Early Exit for Improved Readability
+
+**When to apply:**
+- Functions with multiple conditional branches
+- Functions that check for cached/valid data before performing expensive operations
+- Functions with nested if-else statements that reduce readability
+
+**Pattern:**
+
+```python
+# ❌ Avoid: Nested conditionals
+def get_data():
+    if condition:
+        if another_condition:
+            if yet_another:
+                return result
+            else:
+                # handle else
+                pass
+        else:
+            # handle else
+            pass
+    else:
+        # handle else
+        pass
+    # main logic here
+
+# ✅ Prefer: Early exit
+def get_data():
+    # Early exit: Return immediately if conditions are met
+    if not condition:
+        return default_value
+    
+    if not another_condition:
+        return default_value
+    
+    if not yet_another:
+        return default_value
+    
+    # Main logic here (reduced nesting)
+    return result
+```
+
+**Benefits:**
+- Reduces cognitive load by eliminating nested conditionals
+- Makes the happy path more obvious
+- Easier to test individual conditions
+- Improves code maintainability
+
+**Example from codebase:**
+
+```python
+def _get_token(self, timeout=60, force_refresh=False) -> str:
+    # Early exit: Return cached token if available and valid
+    if not force_refresh:
+        cached_token = self._get_cached_token()
+        if cached_token:
+            return cached_token
+    
+    # Fetch and store new token
+    return self._fetch_and_store_token(timeout)
+```
+
+**Guidelines:**
+1. Extract early exit logic into separate helper methods when it becomes complex
+2. Use descriptive method names that clearly indicate the early exit condition
+3. Return `None` or a default value from helper methods to signal "continue with main logic"
+4. Keep the main logic path clear and unindented after early exits
+
+## Token Management
+
+### Rule: Store Tokens in Airflow Variables for Cross-DAG Sharing
+
+**Pattern:**
+- Store tokens in Airflow Variables when generated
+- Check Airflow Variables first before fetching new tokens
+- Use early exit to return cached tokens immediately
+
+**Implementation:**
+- Token cache key: `FEVER_TOKEN_CACHE`
+- Cache format: JSON with `token` and `expires_at` fields
+- Cache duration: 50 minutes (tokens typically last 1 hour)
+
+## Error Handling
+
+### Rule: Fail Gracefully with Logging
+
+**Pattern:**
+- Log errors at appropriate levels (debug, info, warning, error)
+- Don't fail the entire operation if non-critical steps fail
+- Provide context in error messages
+
+**Example:**
+```python
+try:
+    Variable.set("FEVER_TOKEN_CACHE", json.dumps(cache_data))
+    logging.info("Token stored successfully")
+except Exception as e:
+    # Non-critical: token is still valid even if storage fails
+    logging.warning(f"Could not save token to Airflow Variables: {e}")
+```
+
+## Method Extraction
+
+### Rule: Extract Complex Logic into Helper Methods
+
+**When to extract:**
+- When a method exceeds 20-30 lines
+- When logic can be reused
+- When it improves readability (single responsibility)
+- When early exit logic becomes complex
+
+**Naming conventions:**
+- Private helper methods: `_method_name`
+- Descriptive names that indicate purpose
+- Methods that return early: Use names like `_get_cached_*`, `_validate_*`, `_check_*`
+
+## Retry Logic
+
+### Rule: Use Decorators for Retry Logic
+
+**Pattern:**
+- Centralize retry logic in `include/utils/retry_utils.py`
+- Apply `@retry_with_backoff` decorator to methods that need retries
+- Configure retry parameters per operation type
+
+**Example:**
+```python
+@retry_with_backoff(
+    max_retries=3,
+    initial_timeout=60,
+    timeout_increment=30,
+    backoff_base=2,
+    backoff_multiplier=2,
+    operation_name="Token fetch"
+)
+def _fetch_new_token(self, timeout=60) -> str:
+    # Implementation
+```
