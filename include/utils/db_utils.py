@@ -602,8 +602,12 @@ def compare_and_filter_diffs(
                 else:
                     # For ALL other columns: Normalize empty values FIRST, then convert to string
                     # Step 1: Replace NaN/None with empty string to prevent "nan" string conversion
-                    api_vals = merged[col_api].fillna('').astype(str)
-                    db_vals = merged[col_db].fillna('').astype(str)
+                    # api_vals = merged[col_api].fillna('').astype(str)
+                    # db_vals = merged[col_db].fillna('').astype(str)
+
+                    # Convert columns to pandas 'string' dtype for consistent and null-safe string comparison
+                    api_vals = merged[col_api].astype("string") 
+                    db_vals = merged[col_db].astype("string") 
 
                     # Step 2: Clean up any remaining "nan", "None", "<NA>" strings that may have slipped through
                     # (can happen with mixed types or object columns)
