@@ -696,3 +696,14 @@ def compare_and_filter_diffs(
     diff_df = result_merged[final_cols].copy()
 
     return diff_df
+
+
+def get_row_count(table_name: str) -> int:
+    """
+    Returns total row count for a given table.
+    """
+    engine = get_engine()  # your existing engine method
+
+    with engine.connect() as conn:
+        result = conn.execute(f"SELECT COUNT(*) FROM {table_name}")
+        return result.scalar()

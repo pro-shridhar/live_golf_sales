@@ -1278,6 +1278,40 @@ create table order_sales_session_temp
 alter table order_sales_session_temp
     owner to livgolfdb;
 
+CREATE TABLE geonames_history (
+    geoname_id          BIGINT,
+    name                VARCHAR(500),
+    asciiname           TEXT,
+    alternatenames      TEXT,
+    latitude            DOUBLE PRECISION,
+    longitude           DOUBLE PRECISION,
+    feature_class       VARCHAR(1),
+    feature_code        VARCHAR(10),
+    country_code        VARCHAR(2),
+    cc2                 VARCHAR(255),
+    admin1_code         VARCHAR(255),
+    admin2_code         VARCHAR(255),
+    admin3_code         VARCHAR(255),
+    admin4_code         VARCHAR(255),
+    population          BIGINT,
+    elevation           INTEGER,
+    dem                 INTEGER,
+    timezone            VARCHAR(80),
+    modification_date   DATE,
+    sync_date           TIMESTAMP WITH TIME ZONE,
+    is_deleted          BOOLEAN DEFAULT FALSE
+);
+
+
+alter table geonames_history
+    owner to livgolfdb;
+
+create index geonames_geoname_id_idx
+    on geonames_history (geoname_id);
+
+create index geonames_sync_date_idx
+    on geonames_history (sync_date);
+
 create view vw_event_purchase_temp
             (event_id, event_name, currency, plan_id, plan_name, ticket_category_id, purchase_id, ticket_id, status,
              quantity, unitary_price, surcharge, discount, created_date_utc, purchase_date_utc, session_id,
