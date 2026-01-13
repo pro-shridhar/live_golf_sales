@@ -35,3 +35,4 @@ To provide reliable, accurate, and maintainable sales ETL pipelines that feed th
 3. **Install Apache Airflow and dependencies locally**  
    
    Follow the detailed local setup instructions in [local-setup.md](local-setup.md), which uses the included Docker Compose setup.
+

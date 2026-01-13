@@ -104,6 +104,24 @@ services:
       retries: 5
       start_period: 5s
     restart: always
+  
+  db-migrations:
+    image: postgres:14
+    depends_on:
+      postgres:
+        condition: service_healthy   # IMPORTANT
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: airflow
+      DB_USER: airflow
+      DB_PASSWORD: airflow
+    volumes:
+      - ./db/scripts/migrate.sh:/migrate.sh:ro
+      - ./db/migrations:/migrations:ro
+      - ./db/views:/views:ro
+    entrypoint: ["bash", "/migrate.sh"]
+    restart: "no"
 
   redis:
     # Redis is limited to 7.2-bookworm due to licencing change

@@ -41,4 +41,3 @@ FROM (SELECT vw_event_purchase.event_id,
          RIGHT JOIN event_lrp el ON a.event_id = el.event_id AND a.ticket_category_id = el.category_id
          RIGHT JOIN events e ON el.event_id = e.event_id
 ORDER BY e.event_id, el.category_id, a.plan_id;
-
