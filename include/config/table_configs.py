@@ -40,5 +40,14 @@ tables_config = {
         ],
         "pk": "id",
         "view": "vw_fever_purchases"
+    },
+    "geonames": {
+        "cols": [
+            "geoname_id", "name","asciiname","alternatenames","latitude","longitude","feature_class","feature_code","country_code","cc2","admin1_code","admin2_code",
+            "admin3_code","admin4_code","population","elevation","dem","timezone","modification_date","sync_date","is_deleted"
+        ],
+        "pk": "geoname_id",
+        "view": "geonames_history",
+        "strategy": "dedicated",
     }
 }

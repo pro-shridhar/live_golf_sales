@@ -1312,6 +1312,33 @@ create index geonames_geoname_id_idx
 create index geonames_sync_date_idx
     on geonames_history (sync_date);
 
+CREATE TABLE geonames (
+    geoname_id BIGINT PRIMARY KEY,
+    name VARCHAR(255),
+    asciiname VARCHAR(255),
+    alternatenames TEXT,
+    latitude DOUBLE PRECISION,
+    longitude DOUBLE PRECISION,
+    feature_class CHAR(1),
+    feature_code VARCHAR(10),
+    country_code VARCHAR(2),
+    cc2 VARCHAR(255),
+    admin1_code VARCHAR(255),
+    admin2_code VARCHAR(255),
+    admin3_code VARCHAR(255),
+    admin4_code VARCHAR(255),
+    population BIGINT,
+    elevation BIGINT,
+    dem BIGINT,
+    timezone VARCHAR(80),
+    modification_date DATE,
+    sync_date TIMESTAMPTZ,
+    is_deleted BOOLEAN
+);
+
+alter table geonames
+    owner to livgolfdb;
+
 create view vw_event_purchase_temp
             (event_id, event_name, currency, plan_id, plan_name, ticket_category_id, purchase_id, ticket_id, status,
              quantity, unitary_price, surcharge, discount, created_date_utc, purchase_date_utc, session_id,
@@ -2942,4 +2969,6 @@ END;
 $$;
 
 alter function get_session_days(text, timestamp, timestamp) owner to livgolfdb;
+
+
 

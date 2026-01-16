@@ -1,5 +1,6 @@
 import os
 import json
+from pydoc import text
 import pandas as pd
 import sqlalchemy
 from typing import List
@@ -696,7 +697,6 @@ def compare_and_filter_diffs(
     diff_df = result_merged[final_cols].copy()
 
     return diff_df
-
 
 def get_row_count(table_name: str) -> int:
     """

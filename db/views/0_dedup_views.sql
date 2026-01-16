@@ -211,3 +211,4 @@ SELECT purchase_id,
   sync_date
 FROM ranked
 WHERE (rn = 1);
+
