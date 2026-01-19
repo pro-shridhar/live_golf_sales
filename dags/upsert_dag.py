@@ -1,44 +1,72 @@
 import logging
 from airflow import DAG
 from airflow.operators.python import PythonOperator
-from datetime import datetime
+from datetime import datetime, timezone
+import logging
 import sqlalchemy
+
 from include.utils.db_utils import get_engine
 from include.config.table_configs import tables_config
-# ---------------------------
-# Function to generate upsert SQL
-# ---------------------------
-def generate_upsert_sql_from_view(table_name, cols, pk, view_name, from_sync_date=None):
+
+
+logger = logging.getLogger(__name__)
+
+
+# Helper: convert datetime to UTC-aware
+def to_utc_aware(dt):
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+# Generate incremental upsert SQL
+def generate_upsert_sql_from_view(table_name, cols, pk, view_name, from_ts):
     update_cols = [c for c in cols if c != pk]
 
-    where_clause = ""
-    if from_sync_date is not None:
-        where_clause = "WHERE sync_date >= :from_sync_date"
-
-    sql = f"""
-    INSERT INTO {table_name} ({', '.join(cols)})
-    SELECT {', '.join(cols)} FROM {view_name} {where_clause}  
-    ON CONFLICT ({pk})
-    DO UPDATE SET
-    {', '.join([f"{col} = EXCLUDED.{col}" for col in update_cols])};
+    return f"""
+        INSERT INTO {table_name} ({', '.join(cols)})
+        SELECT {', '.join(cols)}
+        FROM {view_name}
+        WHERE sync_date >= TIMESTAMP '{from_ts}'
+        ON CONFLICT ({pk})
+        DO UPDATE SET
+        {', '.join([f"{col} = EXCLUDED.{col}" for col in update_cols])};
     """
-    return sql
+
 
 # ---------------------------
 # Python callable for each table
 # ---------------------------
-def upsert_table(table_name, from_sync_date=None):
+def upsert_table(table_name, **context):
+    logger.info("Starting upsert for %s", table_name)
+
     config = tables_config[table_name]
-    sql = generate_upsert_sql_from_view(table_name,config["cols"],config["pk"],config["view"], from_sync_date=from_sync_date)
-    
-    params = {}
-    if from_sync_date is not None:
-        params["from_sync_date"] = from_sync_date
+    dag_run = context.get("dag_run")
+    conf = dag_run.conf if dag_run else {}
+
+    from_ts = conf.get("from_ts")
+    if not from_ts:
+        logger.info("Skipping %s — from_ts not provided", table_name)
+        return
+
+    from_ts = to_utc_aware(datetime.fromisoformat(from_ts))
+    logger.info("Using from_ts: %s", from_ts)
+
+    sql = generate_upsert_sql_from_view(
+        table_name,
+        config["cols"],
+        config["pk"],
+        config["view"],
+        from_ts,
+    )
 
     engine = get_engine()
     with engine.begin() as conn:
-        conn.execute(sqlalchemy.text(sql), params)
-    print(f"âœ… Upsert completed for {table_name}")
+        result = conn.execute(sqlalchemy.text(sql))
+        logger.info("Upserted %s rows into %s", result.rowcount, table_name)
+
 
 # ---------------------------
 # DAG Definition
@@ -59,6 +87,7 @@ with DAG(
 ) as dag:
 
     tasks = {}
+    for table_name in tables_config:
     for table_name, config in tables_config.items():
 
     # Skip tables handled by a dedicated DAG
@@ -70,8 +99,12 @@ with DAG(
         tasks[table_name] = PythonOperator(
             task_id=f"upsert_{table_name}",
             python_callable=upsert_table,
-            op_args=[table_name]
+            op_args=[table_name],
+            provide_context=True,
         )
 
-    # Execution order
-    tasks["fever_partners"] >> tasks["fever_plans"] >> tasks["fever_tickets"] >> tasks["fever_purchases"]
+    # Execution order (adjust if needed)
+    tasks["fever_partners"] \
+        >> tasks["fever_plans"] \
+        >> tasks["fever_tickets"] \
+        >> tasks["fever_purchases"]

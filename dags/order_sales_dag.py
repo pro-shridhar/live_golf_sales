@@ -1,15 +1,23 @@
 # dags/order_sales_dag.py
 from datetime import datetime, timedelta
+import os
+import json
+import pytz
+from dateutil.parser import parse
+
 from airflow.decorators import dag, task
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
+from airflow.operators.python import BranchPythonOperator
+from airflow.operators.empty import EmptyOperator
+
 from include.integrations.fever_client import FeverClient
 from include.transformations.preprocess import flatten_records
-from include.utils.db_utils import get_last_run, upsert_last_run, bulk_insert_df
-import os
-from dateutil.parser import parse
-import pytz
+from include.utils.db_utils import (
+    get_last_run,
+    upsert_last_run,
+    bulk_insert_df,
+)
 from include.utils.dag_utils import get_schedule_interval
-import pandas as pd
 
 JOB_NAME = "order_sales_fetch"
 
@@ -161,45 +169,58 @@ def order_sales_pipeline():
 
         return {"inserted": inserted_total, "end_date": end_date, "skipped": False}
 
+    # --------------------------------------------------
+    # Decide whether to trigger upsert DAG
+    # --------------------------------------------------
+    def decide_upsert(**context):
+        ti = context["ti"]
+        result = ti.xcom_pull(task_ids="preprocess_and_load")
 
-    # @task()
-    # def trigger_upsert(load_result: dict):
-    #     skipped = load_result.get("skipped", False)
-    #     inserted = load_result.get("inserted", 0)
-    #     if skipped:
-    #         print("Skipping upsert trigger - this run was skipped (no new data processed)")
-    #         return {"triggered": False}
+        if not result:
+            return "skip_upsert"
 
-    #     if inserted == 0:
-    #         print("Skipping upsert trigger - this run had no new data to process")
-    #         return {"triggered": False}
-        
-    #     # Trigger Upsert DAG after pipeline finishes
-    #     trigger_upsert = TriggerDagRunOperator(
-    #         task_id="trigger_upsert_dag",
-    #         trigger_dag_id="upsert_from_views_with_db_utils",  # must match your upsert DAG id
-    #         wait_for_completion=False,  # set True if you want to block until upsert finishes
-    #         reset_dag_run=True
-    #     )
+        if result.get("skipped"):
+            print("⏭ Skipping upsert: sales DAG skipped")
+            return "skip_upsert"
 
-    #     result >> trigger_upsert
+        if result.get("inserted", 0) > 0:
+            print("✅ Triggering upsert DAG")
+            return "trigger_upsert"
 
-    # ---- DAG Flow ----
-    last = read_watermark()
-    payload = fetch_from_api(last)
-    result = preprocess_and_load(payload)
-    # trigger_upsert(result)
+        print("⏭ Skipping upsert: no rows inserted")
+        return "skip_upsert"
 
-    
-    # Trigger Upsert DAG after pipeline finishes
-    trigger_upsert_task = TriggerDagRunOperator(
+    branch = BranchPythonOperator(
+        task_id="decide_upsert",
+        python_callable=decide_upsert,
+        provide_context=True,
+    )
+
+    # --------------------------------------------------
+    # Trigger / Skip tasks
+    # --------------------------------------------------
+    trigger_upsert = TriggerDagRunOperator(
         task_id="trigger_upsert",
         trigger_dag_id="upsert_from_views_with_db_utils",
         wait_for_completion=False,
-        reset_dag_run=True
+        reset_dag_run=True,
+        conf={
+            "from_ts": "{{ dag_run.start_date.isoformat() }}"
+        },
     )
-    
-    result >> trigger_upsert_task
+
+    skip_upsert = EmptyOperator(task_id="skip_upsert")
+
+    # --------------------------------------------------
+    # DAG flow
+    # -----------------------------------
+    last = read_watermark()
+    payload = fetch_from_api(last)
+    result = preprocess_and_load(payload)
+
+    result >> branch
+    branch >> trigger_upsert
+    branch >> skip_upsert
 
 
 order_sales_dag = order_sales_pipeline()

@@ -151,7 +151,6 @@ WITH ranked AS (
         t.pl_quality,
         t.pl_geoname_id,
         t.sync_date,
-
         ROW_NUMBER() OVER (
             PARTITION BY t.id
             ORDER BY t.sync_date DESC

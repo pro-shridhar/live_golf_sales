@@ -10,6 +10,8 @@ Configurable: Custom date ranges and date field selection (CREATED_DATE_UTC or U
 from datetime import datetime, timedelta, timezone
 from airflow.decorators import dag, task
 from airflow.operators.trigger_dagrun import TriggerDagRunOperator
+from airflow.operators.python import BranchPythonOperator  
+from airflow.operators.empty import EmptyOperator        
 import logging
 from include.integrations.fever_client import FeverClient
 from include.transformations.preprocess import flatten_records
@@ -159,7 +161,7 @@ def order_sales_resync():
             try:
                 # Fetch partition data
                 records, error, token = client.fetch_sales_search_partition(endpoint, token=token)
-                
+
                 if error:
                     raise Exception(f"Fetch failed: {error}")
 
@@ -282,9 +284,9 @@ def order_sales_resync():
                         logging.info(f"  ✅ Inserted {inserted}/{len(plans_df)} plans (skipped {len(plans_df) - inserted} unchanged)")
                     else:
                         logging.info(f"  ⏭️ All {len(plans_df)} plans already up-to-date - skipped")
-                
+
                 logging.info(f"  ✅ Partition {idx} processed successfully")
-                
+
             except Exception as e:
                 error_msg = str(e)
                 logging.error(f"❌ Partition {idx} processing failed: {error_msg}")
@@ -317,38 +319,31 @@ def order_sales_resync():
             "total_partitions": len(partitions)
         }
 
-    # @task()
-    # def trigger_upsert(result: dict, **context):
-    #     """
-    #     Conditionally trigger the upsert DAG only if new records were inserted.
-    #     """
-    #     from airflow.models import DagRun
-    #     from airflow.utils.session import provide_session
-        
-    #     purchases_inserted = result.get("purchases_inserted", 0)
-    #     tickets_inserted = result.get("tickets_inserted", 0)
-    #     partners_inserted = result.get("partners_inserted", 0)
-    #     plans_inserted = result.get("plans_inserted", 0)
-        
-    #     total_inserted = purchases_inserted + tickets_inserted + partners_inserted + plans_inserted
-        
-    #     if total_inserted > 0:
-    #         logging.info(f"✅ {total_inserted} new records inserted. Triggering upsert DAG...")
-    #         logging.info(f"  Purchases: {purchases_inserted}, Tickets: {tickets_inserted}, "
-    #                     f"Partners: {partners_inserted}, Plans: {plans_inserted}")
-            
-    #         # Trigger upsert DAG to refresh main tables
-    #         TriggerDagRunOperator(
-    #             task_id="trigger_upsert_dag",
-    #             trigger_dag_id="upsert_from_views_with_db_utils",
-    #             wait_for_completion=False,
-    #             reset_dag_run=True
-    #         )
-            
-    #         return {"triggered": True, "total_inserted": total_inserted}
-    #     else:
-    #         logging.info("⏭️ No new records inserted. Skipping upsert DAG trigger.")
-    #         return {"triggered": False, "total_inserted": 0}
+    def decide_trigger_upsert(**context):
+        ti = context["ti"]
+        result = ti.xcom_pull(task_ids="process_partitions_with_diff")
+
+        total_inserted = (
+            result.get("purchases_inserted", 0)
+            + result.get("tickets_inserted", 0)
+            + result.get("partners_inserted", 0)
+            + result.get("plans_inserted", 0)
+        )
+
+        if total_inserted > 0:
+            logging.info(f"{total_inserted} new records inserted. Triggering upsert DAG.")
+            return "trigger_upsert"
+
+        logging.info("No new records inserted. Skipping upsert DAG trigger.")
+        return "skip_trigger_upsert"
+
+    branch_trigger = BranchPythonOperator(
+        task_id="decide_trigger_upsert",
+        python_callable=decide_trigger_upsert,
+        provide_context=True,
+    )
+
+    skip_trigger_upsert = EmptyOperator(task_id="skip_trigger_upsert")
 
     @task()
     def check_for_failures(result: dict):
@@ -370,7 +365,7 @@ def order_sales_resync():
             )
             logging.error(error_message)
             raise Exception(error_message)
-        
+
         logging.info("✅ All partitions processed successfully")
         return result
 
@@ -381,17 +376,24 @@ def order_sales_resync():
 
     # # Check for failures AFTER conditionally triggering upsert DAG
     # result >> trigger_result >> check_for_failures(result)
-    
+
     # Trigger Upsert DAG after pipeline finishes
     trigger_upsert_task = TriggerDagRunOperator(
         task_id="trigger_upsert",
         trigger_dag_id="upsert_from_views_with_db_utils",
         wait_for_completion=False,
-        reset_dag_run=True
+        reset_dag_run=True,
+        conf={
+            "from_ts": "{{ dag_run.start_date.isoformat() }}"
+        },
     )
-    
+
     # Check for failures AFTER triggering upsert DAG
-    result >> trigger_upsert_task >> check_for_failures(result)
+    result >> branch_trigger
+    branch_trigger >> trigger_upsert_task
+    branch_trigger >> skip_trigger_upsert
+    trigger_upsert_task >> check_for_failures(result)
+    skip_trigger_upsert >> check_for_failures(result)
 
 
 # Instantiate DAG
