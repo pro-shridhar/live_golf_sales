@@ -3,7 +3,7 @@ from airflow.decorators import dag, task
 import logging
 from include.utils import db_utils
 from include.config.table_configs import tables_config  
-from upsert_dag import upsert_table
+from include.utils.upsert_utils import upsert_table
 import sqlalchemy
 
 @dag(

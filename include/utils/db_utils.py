@@ -257,7 +257,7 @@ def bulk_insert_df(df, table_name: str, if_exists: str = "append"):
 
     # Final safety check: Ensure JSON fields are JSON strings before insertion
     # This is a last resort safeguard in case data wasn't converted earlier
-    json_fields = ['purchase_location_sources', 'gallery_urls', 'taxonomies']
+    json_fields = ['purchase_location_sources', 'gallery_urls', 'taxonomies','coupon']
     df = df.copy()  # Work on a copy to avoid modifying the original
     
     for field in json_fields:

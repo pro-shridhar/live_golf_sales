@@ -53,3 +53,27 @@ def preprocess_geo_location(
     df["is_deleted"] = is_deleted
 
     return df
+
+
+def preprocess_admin_codes(df: pd.DataFrame, sync_date: datetime) -> pd.DataFrame:
+    """
+    Preprocess a chunk of admin1CodesASCII.txt or admin2Codes.txt data,
+    ensuring key columns are strings and adding sync_date.
+
+    Args:
+        df: DataFrame chunk with admin codes data
+        sync_date: Timestamp to add as sync_date column
+
+    Returns:
+        pd.DataFrame with string-typed columns and sync_date.
+    """
+    df["geonameid"] = df["geonameid"].astype(int)
+
+    str_cols = ["code", "name", "asciiname"]
+    for col in str_cols:
+        if col in df.columns:
+            df[col] = df[col].astype("string")
+
+    df["sync_date"] = sync_date
+
+    return df

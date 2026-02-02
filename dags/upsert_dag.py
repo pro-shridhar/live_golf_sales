@@ -12,50 +12,37 @@ logger = logging.getLogger(__name__)
 # ---------------------------
 # SQL Generation Logic
 # ---------------------------
+def generate_upsert_sql_from_view(table_name, cols, pk, view_name, from_ts):
+    """
+    Generates UPSERT SQL for single or composite primary keys.
 
-def _generate_single_pk_sql(table_name, cols, pk, view_name, from_ts):
-    """Generates UPSERT SQL for a single-column Primary Key."""
-    update_cols = [c for c in cols if c != pk]
-    update_clause = ", ".join([f"{col} = EXCLUDED.{col}" for col in update_cols])
-    
+    pk: str | list[str]
+    """
+
+    # Normalize pk → list
+    if isinstance(pk, str):
+        pk_cols = [pk]
+    elif isinstance(pk, (list, tuple)) and pk:
+        pk_cols = list(pk)
+    else:
+        raise ValueError("pk must be a non-empty string or list of strings")
+
+    pk_sql = ", ".join(pk_cols)
+
+    # Exclude PK columns from update set
+    update_cols = [c for c in cols if c not in pk_cols]
+    update_clause = ", ".join(f"{col} = EXCLUDED.{col}" for col in update_cols)
+
     return f"""
         INSERT INTO {table_name} ({', '.join(cols)})
-        SELECT  DISTINCT ON ({pk})
-        {', '.join(cols)}
+        SELECT DISTINCT ON ({pk_sql})
+            {', '.join(cols)}
         FROM {view_name}
         WHERE sync_date >= TIMESTAMP '{from_ts}'
-        ORDER BY {pk}, sync_date DESC
-        ON CONFLICT ({pk})
+        ORDER BY {pk_sql}, sync_date DESC
+        ON CONFLICT ({pk_sql})
         DO UPDATE SET {update_clause};
     """
-
-def _generate_composite_pk_sql(table_name, cols, pk_list, view_name, from_ts):
-    """Generates UPSERT SQL for a multi-column (composite) Primary Key."""
-    pk_constraint = ", ".join(pk_list)
-    # Filter out all columns that are part of the composite key to update only data columns
-    update_cols = [c for c in cols if c not in pk_list]
-    update_clause = ", ".join([f"{col} = EXCLUDED.{col}" for col in update_cols])
-    
-    return f"""
-         INSERT INTO {table_name} ({', '.join(cols)})
-        SELECT DISTINCT ON ({pk_constraint})
-        {', '.join(cols)}
-        FROM {view_name}
-        WHERE sync_date >= TIMESTAMP '{from_ts}'
-        ORDER BY {pk_constraint}, sync_date DESC 
-        ON CONFLICT ({pk_constraint})
-        DO UPDATE SET {update_clause};
-    """
-
-def generate_upsert_sql_from_view(table_name, cols, pk, view_name, from_ts):
-    """Routes to the correct SQL generator based on the PK type."""
-    if isinstance(pk, list):
-        logger.info("Detected COMPOSITE PK for table: %s", table_name)
-        return _generate_composite_pk_sql(table_name, cols, pk, view_name, from_ts)
-    else:
-        logger.info("Detected SINGLE PK for table: %s", table_name)
-        return _generate_single_pk_sql(table_name, cols, pk, view_name, from_ts)
-
 # ---------------------------
 # Helpers & Callables
 # ---------------------------
@@ -113,7 +100,7 @@ default_args = {
 }
 
 with DAG(
-    dag_id="upsert_from_views",
+    dag_id="upsert_from_views_with_db_utils",
     default_args=default_args,
     start_date=datetime(2025, 1, 1),
     schedule_interval=None,

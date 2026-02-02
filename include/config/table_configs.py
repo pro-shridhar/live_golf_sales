@@ -50,6 +50,18 @@ tables_config = {
         "view": "geonames_history",
         "strategy": "dedicated",
     },
+    "geonames_admin_code1": {
+        "cols": ["code", "name", "asciiname", "geonameid", "sync_date"],
+        "pk": ["geonameid"],
+        "view": "geonames_admin_code1_history",
+        "strategy": "dedicated",
+    },
+    "geonames_admin_code2": {
+        "cols": ["code", "name", "asciiname", "geonameid", "sync_date"],
+        "pk": ["geonameid"],
+        "view": "geonames_admin_code2_history",
+        "strategy": "dedicated",
+    },
     "user_insights_metrics": {
         "cols": [
             "ID_PLAN",
@@ -77,5 +89,5 @@ tables_config = {
         "pk": ["ID_PLAN","ID_SESSION","DT_ORDER_ITEM_PURCHASED_DAY_UTC","DT_ORDER_ITEM_PURCHASED_HOUR_24H_UTC"],
         "view": "user_insights_metrics_history",
         "strategy": "dedicated",
-    },
+    }
 }
