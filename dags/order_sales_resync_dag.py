@@ -77,30 +77,54 @@ def order_sales_resync():
         watermark_dt = datetime.strptime(sales_dag_watermark, "%Y-%m-%d %H:%M")
         watermark_dt = watermark_dt.replace(tzinfo=timezone.utc)
 
-        # Calculate 2-hour lookback window (default for hourly runs)
-        if not date_from_param or not date_to_param:
-            # Default: Last 2 hours up to the watermark (with 30 min buffer to account for API lag)
-            # Use watermark minus 30 minutes as the end date to ensure data is available
-            current_time = datetime.now(timezone.utc)
+        current_time = datetime.now(timezone.utc)
+
+        # CASE 4 — No dates provided → default incremental window
+        if not date_from_param and not date_to_param:
             date_to = min(watermark_dt, current_time - timedelta(minutes=30))
+            logging.info(f"watermark_dt: {watermark_dt}, current_time: {current_time}, date_to: {date_to}")
             date_from = date_to - timedelta(hours=2)
-            
-            date_from_str = date_from.strftime("%Y-%m-%d %H:%M")
-            date_to_str = date_to.strftime("%Y-%m-%d %H:%M")
-            
-            logging.info(f"📅 Using default 2-hour window: {date_from_str} to {date_to_str} (up to sales DAG watermark or current - 30 min)")
+
+        # CASE 2 — Only date_from provided
+        elif date_from_param and not date_to_param:
+            safe_now = current_time - timedelta(minutes=30)
+            date_from = datetime.strptime(date_from_param, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+            date_to = min(watermark_dt, safe_now)
+
+            if date_from >= date_to:
+                logging.warning(
+                    f"Provided date_from ({date_from}) is ahead of safe boundary ({date_to}). "
+                    "Resetting to default 2-hour window."
+                )
+                date_from = date_to - timedelta(hours=2)
+
+        # CASE 3 — Only date_to provided
+        elif date_to_param and not date_from_param:
+            date_to = datetime.strptime(date_to_param, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+            date_to = min(date_to, watermark_dt)
+            date_from = date_to - timedelta(hours=2)
+
+        # CASE 1 — Both provided
         else:
-            # User provided custom date range - but still cap at watermark if needed
-            date_to_dt = datetime.strptime(date_to_param, "%Y-%m-%d %H:%M")
-            date_to_dt = date_to_dt.replace(tzinfo=timezone.utc)
-            
-            # Cap date_to at watermark to avoid overlap
-            if date_to_dt > watermark_dt:
-                logging.warning(f"⚠️ Requested date_to ({date_to_param}) exceeds sales DAG watermark ({sales_dag_watermark}). Capping at watermark.")
-                date_to_dt = watermark_dt
-            
-            date_from_str = f"{date_from_param}"
-            date_to_str = date_to_dt.strftime("%Y-%m-%d %H:%M")
+            safe_now = current_time - timedelta(minutes=30)
+
+            date_from = datetime.strptime(date_from_param, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+            date_to = datetime.strptime(date_to_param, "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+
+            # Cap date_to to safe boundary
+            date_to = min(date_to, watermark_dt, safe_now)
+
+            # 🚨 Guardrail
+            if date_from >= date_to:
+                logging.warning(
+                    f"Invalid custom window: date_from={date_from}, date_to={date_to}. "
+                    "Adjusting to safe 2-hour window."
+                )
+                date_to = min(watermark_dt, safe_now)
+                date_from = date_to - timedelta(hours=2)
+
+        date_from_str = date_from.strftime("%Y-%m-%d %H:%M")
+        date_to_str = date_to.strftime("%Y-%m-%d %H:%M")
 
         logging.info(f"📅 Resync range: {date_from_str} to {date_to_str} ({date_field})")
 

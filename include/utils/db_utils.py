@@ -271,7 +271,7 @@ def bulk_insert_df(df, table_name: str, if_exists: str = "append"):
         return len(df)
     except Exception as e:
         print(f"Error inserting into {actual_table_name}: {e}")
-        return 0
+        raise
 
 
 def get_latest_purchases_by_ids(purchase_ids: List[int]) -> pd.DataFrame:

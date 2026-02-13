@@ -80,7 +80,7 @@ x-airflow-common:
     - ${AIRFLOW_PROJ_DIR:-.}/config:/opt/airflow/config
     - ${AIRFLOW_PROJ_DIR:-.}/plugins:/opt/airflow/plugins
     - ${AIRFLOW_PROJ_DIR:-.}/include:/opt/airflow/include
-    - ${GCP_KEY_PATH}:/opt/gcp/key.json:ro
+    # - ${GCP_KEY_PATH}:/opt/gcp/key.json:ro
 
 
   user: "${AIRFLOW_UID:-50000}:0"
@@ -95,7 +95,7 @@ services:
   postgres:
     image: postgres:14
     ports:
-      - "5432:5432" 
+      - "5433:5432" 
     environment:
       POSTGRES_USER: airflow
       POSTGRES_PASSWORD: airflow
